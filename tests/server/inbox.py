@@ -252,8 +252,9 @@ def test_old_finished_requests_and_rejections_are_pruned_at_start(root, serving)
     for path in rejected.iterdir():
         os.utime(path, (long_ago, long_ago))
     serving.start()
-    assert not request_dir(root, "old").exists() and request_dir(root, "new").exists()
-    assert list(rejected.iterdir()) == []
+    # start() returns once server.json exists; the server prunes just after writing it.
+    wait_for(lambda: not request_dir(root, "old").exists() and not any(rejected.iterdir()), 10)
+    assert request_dir(root, "new").exists()
 
 
 def test_retention_is_configurable(root, monkeypatch):
