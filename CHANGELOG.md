@@ -1,5 +1,12 @@
 # Changelog
 
+## 26.12.7: rerunning a results directory
+
+- **`canary run TestResults/<dir>` reruns the jobs under `<dir>`.**  It reported
+  `no jobs to run` for any directory of the results view: only the exact path of a test
+  file selected anything.  `canary rebaseline` and `canary runhook` given a results
+  directory, and reruns by view path, were affected the same way.
+
 ## 26.12.3: canaryconf.py load errors mark jobs, analysis-study guidance in the skills, faster runs and status
 
 - **The workspace configuration is `.canary/config.json`.**  It was

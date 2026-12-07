@@ -1178,7 +1178,8 @@ class WorkspaceDatabase:
         clauses = []
         for prefix in prefixes:
             if prefix.endswith("%"):
-                escaped_prefixes.append(_escape_like(prefix))
+                # Only the trailing % is a wildcard; % and _ inside the prefix are literal.
+                escaped_prefixes.append(_escape_like(prefix[:-1]) + "%")
                 clauses.append("view LIKE ? ESCAPE '\\'")
             else:
                 escaped_prefixes.append(prefix)

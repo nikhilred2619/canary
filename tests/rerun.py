@@ -648,3 +648,26 @@ def test_other_rules_masks_survive_an_upstream_rerun(tmp_path):
     selector.run()
     assert not upstream.mask
     assert downstream.mask.reason == "not here"
+
+
+def test_run_view_directory_reruns_the_jobs_under_it(tmp_path):
+    from _canary.testing import CanaryCommand
+
+    def timekeepers() -> dict[str, str]:
+        rows = Workspace.load().db.connection.execute("SELECT spec_name, timekeeper FROM results")
+        return dict(rows.fetchall())
+
+    grp = tmp_path / "tests" / "grp"
+    grp.mkdir(parents=True)
+    for name in ("a", "b"):
+        (grp / f"{name}.pyt").write_text("import canary\n")
+    (tmp_path / "tests" / "c.pyt").write_text("import canary\n")
+    run = CanaryCommand("run")
+    with working_dir(tmp_path):
+        assert CanaryCommand("init")(".").returncode == 0
+        assert run("tests").returncode == 0
+        for path, expected in (("TestResults/grp", {"a", "b"}), ("TestResults/grp/a", {"a"})):
+            before = timekeepers()
+            assert run("--only", "all", path).returncode == 0, path
+            after = timekeepers()
+            assert {name for name in after if after[name] != before[name]} == expected, path
