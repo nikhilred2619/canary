@@ -1,11 +1,14 @@
 # Changelog
 
-## 26.12.7: rerunning a results directory, jobs after a blocked dependency, ctest compatibility
+## 26.12.7: rerunning a results directory, jobs after a blocked dependency, ctest compatibility, rc files
 
 - **`canary run TestResults/<dir>` reruns the jobs under `<dir>`.**  It reported
   `no jobs to run` for any directory of the results view: only the exact path of a test
   file selected anything.  `canary rebaseline` and `canary runhook` given a results
   directory, and reruns by view path, were affected the same way.
+- **An rc file is sourced when the environment holds a value that is not UTF-8.**
+  Sourcing any rc file failed with `UnicodeEncodeError` when a variable in canary's own
+  environment held bytes that are not valid UTF-8.  Such values now come back unchanged.
 - **A job runs after a blocked dependency when it accepts any result.**  A job depending
   on another with `result="*"` (or `when="always"`) was itself reported `BLOCKED`, "Job
   could not be scheduled", when that dependency was blocked by a failure further up.

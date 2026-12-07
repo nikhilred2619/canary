@@ -45,6 +45,17 @@ def test_values_are_exact(tmp_path):
     assert "PWD" not in env and "SHLVL" not in env
 
 
+def test_non_utf8_values_round_trip(tmp_path, monkeypatch):
+    raw = b"\xff\xfe"
+    monkeypatch.setenv("CANARY_TEST_RAW", os.fsdecode(raw))
+    rc = tmp_path / "raw.sh"
+    rc.write_text('export X=1\nexport CANARY_TEST_RAW_COPY="$CANARY_TEST_RAW"\n')
+    env = shell.Bash().source_rcfile(str(rc))
+    assert env["X"] == "1"
+    assert os.fsencode(env["CANARY_TEST_RAW"]) == raw
+    assert os.fsencode(env["CANARY_TEST_RAW_COPY"]) == raw
+
+
 def test_failing_rcfile_raises(tmp_path):
     rc = tmp_path / "fail.sh"
     rc.write_text("export X=1\necho oops >&2\nreturn 3 2>/dev/null || exit 3\n")
