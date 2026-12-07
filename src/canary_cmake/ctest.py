@@ -690,16 +690,28 @@ def read_resource_specs(file: str) -> dict:
 
 
 def validate_resource_specs(resource_specs: dict) -> dict:
+    """Validate a resource spec file and return it with ``local`` as ``{type: [resource]}``.
+
+    CTest's format (version 1.0) gives ``local`` as a list of resource sets; the resources
+    of every set are merged.  Canary also reads its older form, where ``local`` is a single
+    ``{type: [resource]}`` mapping.
+    """
+    resource = {
+        "id": schema.Use(str),
+        schema.Optional("slots", default=1): schema.Or(int, float),  # type: ignore
+    }
+    resource_set = {str: [resource]}
     resource_spec_schema = schema.Schema(
         {
-            "local": {
-                str: [
-                    {
-                        "id": schema.Use(str),
-                        schema.Optional("slots", default=1): schema.Or(int, float),  # type: ignore
-                    }
-                ]
-            }
+            schema.Optional("version"): {"major": int, "minor": int},
+            "local": schema.Or([resource_set], resource_set),  # ty: ignore[invalid-argument-type]
         }
     )
-    return resource_spec_schema.validate(resource_specs)
+    data = resource_spec_schema.validate(resource_specs)
+    if isinstance(data["local"], list):
+        merged: dict[str, list] = {}
+        for resources in data["local"]:
+            for type, items in resources.items():
+                merged.setdefault(type, []).extend(items)
+        data["local"] = merged
+    return data

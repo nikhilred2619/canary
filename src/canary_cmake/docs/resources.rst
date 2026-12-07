@@ -62,6 +62,26 @@ See the example in ``examples/ctest/resource_group_test_1.py``:
    :language: python
    :caption: Resource Group Test Example
 
+Resource Specification File
+---------------------------
+
+``--ctest-resource-spec-file FILE`` fills canary's resource pool from a `CTest resource
+specification file
+<https://cmake.org/cmake/help/latest/manual/ctest.1.html#resource-specification-file>`_:
+
+.. code-block:: json
+
+   {
+     "version": {"major": 1, "minor": 0},
+     "local": [
+       {"gpus": [{"id": "0", "slots": 4}, {"id": "1", "slots": 4}]}
+     ]
+   }
+
+``slots`` defaults to 1.  If the file lists no ``cpus``, canary adds the machine's CPUs.
+Files written for earlier canary versions, with ``local`` as a single
+``{"<type>": [...]}`` object and no ``version``, are still read.
+
 Resource Allocation
 -------------------
 
