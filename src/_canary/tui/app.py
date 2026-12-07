@@ -133,7 +133,11 @@ class ExplorerModel:
         job = self.state.selected
         if job is None:
             return
-        text = self.fetch_log(job["id"])
+        try:
+            text = self.fetch_log(job["id"])
+        except Exception as exc:
+            self.state.notice = f"log unavailable: {exc}"
+            return
         self.state.open_log(
             f"{job['name']}  ({job['short_id']})", text, spec_id=job["id"], follow=self.run_active
         )

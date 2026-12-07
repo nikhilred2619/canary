@@ -1,11 +1,16 @@
 # Changelog
 
-## 26.12.7: rerunning a results directory, jobs after a blocked dependency, ctest compatibility, rc files
+## 26.12.7: rerunning a results directory, jobs after a blocked dependency, ctest compatibility, rc files, TUI logs
 
 - **`canary run TestResults/<dir>` reruns the jobs under `<dir>`.**  It reported
   `no jobs to run` for any directory of the results view: only the exact path of a test
   file selected anything.  `canary rebaseline` and `canary runhook` given a results
   directory, and reruns by view path, were affected the same way.
+- **Opening a job's log no longer exits `canary tui`.**  Enter on a job that was loaded
+  but has not run (`NOTRUN`) exited with `no matching test job found`, and on a job whose
+  output is not valid UTF-8 with `UnicodeDecodeError`.  The first now opens an empty log,
+  the second shows the bytes as replacement characters, and any other error reading a log
+  is shown in the footer.
 - **An rc file is sourced when the environment holds a value that is not UTF-8.**
   Sourcing any rc file failed with `UnicodeEncodeError` when a variable in canary's own
   environment held bytes that are not valid UTF-8.  Such values now come back unchanged.
