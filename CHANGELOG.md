@@ -1,6 +1,6 @@
 # Changelog
 
-## 26.12.7: rerunning a results directory, jobs after a blocked dependency, ctest compatibility, rc files, TUI logs, server inbox, overlapping dependencies
+## 26.12.7: rerunning a results directory, jobs after a blocked dependency, ctest compatibility, rc files, TUI logs, server inbox and signals, overlapping dependencies
 
 - **`canary run TestResults/<dir>` reruns the jobs under `<dir>`.**  It reported
   `no jobs to run` for any directory of the results view: only the exact path of a test
@@ -11,6 +11,9 @@
   constraint failed: spec_deps.spec_id, spec_deps.dep_id`; `.vvt` `depends on` lines did
   the same.  The job is now one dependency.  If the patterns disagree on the condition (one
   needs success, one accepts any result), collection fails with an error naming both.
+- **Two signals in quick succession stop the server.**  A second SIGTERM, SIGINT or SIGHUP
+  arriving while the first was being handled (`timeout`, closing a terminal, Ctrl-C twice)
+  could hang the server for good, so that only `kill -9` ended it.
 - **A deeply nested inbox envelope no longer stops the server from starting.**  A request
   file nested too deeply to parse (200,000 `[`) was never answered and stayed in the
   server's `accepting/` directory, and every later `canary server start` exited on it with

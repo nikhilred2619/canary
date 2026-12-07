@@ -165,11 +165,17 @@ class Server:
         self.info_file = self.dir / "server.json"
         self.config_file = self.dir / "config.json"
         self._stop = threading.Event()
+        #: Set by the signal handlers, which must not take a lock (see _install_signal_handlers).
+        self._signalled = False
         self.info: ServerInfo | None = None
         self._running: _Running | None = None
 
     def request_stop(self) -> None:
         self._stop.set()
+
+    def stopping(self) -> bool:
+        """Whether the server has been asked to stop."""
+        return self._signalled or self._stop.is_set()
 
     def run(self) -> None:
         """Serve until asked to stop."""
@@ -204,7 +210,7 @@ class Server:
             self._recover()
             inbox.recover(self.workspace_root, reads, registry)
             last_heartbeat = 0.0
-            while not self._stop.is_set():
+            while not self.stopping():
                 if not self._workspace_exists():
                     self._workspace_gone()
                     return
@@ -456,7 +462,13 @@ class Server:
     def _install_signal_handlers(self) -> dict[int, Any]:
         if threading.current_thread() is not threading.main_thread():
             return {}
-        handler = lambda signum, frame: self.request_stop()
+
+        # Python runs a handler in the main thread between bytecodes, possibly while that
+        # thread is inside Event.set() or Event.wait() holding the event's lock; a handler
+        # calling set() would then block on that lock forever.  The loop polls the flag.
+        def handler(signum: int, frame: Any) -> None:
+            self._signalled = True
+
         return {
             sig: signal.signal(sig, handler)
             for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
