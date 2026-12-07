@@ -1,6 +1,6 @@
 # Changelog
 
-## 26.12.7: rerunning a results directory, jobs after a blocked dependency, ctest compatibility, rc files, TUI logs, server inbox and signals, overlapping dependencies, smaller lock files, utility fixes
+## 26.12.7: rerunning a results directory, jobs after a blocked dependency, ctest compatibility, rc files, TUI logs, server inbox and signals, overlapping dependencies, smaller lock files, utility fixes, cli fixes
 
 - **`canary run TestResults/<dir>` reruns the jobs under `<dir>`.**  It reported
   `no jobs to run` for any directory of the results view: only the exact path of a test
@@ -21,6 +21,10 @@
   - Log messages keep bracketed text that is not a style (`[abc]`, `[/tmp/x.log]`); one
     whose markup is invalid is printed as plain text rather than dropped with a
     `--- Logging error ---` traceback.
+- **CLI fixes:**
+  - `canary query --where` compares numbers as numbers (`iters>2.5` and `big>1e2` on an
+    int field) and booleans with `true`/`false`: `ok==false` matched the jobs where `ok`
+    was true.
 - **A job's `testcase.lock` grows with its upstream jobs, not with its paths to them.**
   Each dependency in a lock held its whole upstream job, which held its own, so a job
   reached by several paths was written once per path.  In 8 stages of 3 jobs, each stage

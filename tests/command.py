@@ -2167,6 +2167,29 @@ def test_parse_where_none_value_inequality_returns_true():
     assert pred({"timings": {"queue_wait": None}}) is True
 
 
+@pytest.mark.parametrize(
+    "expr,matches",
+    [
+        ("m.iters>2.5", ["ten", "three"]),
+        ("m.iters<2.5", []),
+        ("m.iters==10.0", ["ten"]),
+        ("m.big>1e2", ["ten", "three"]),
+        ("m.ok==false", ["ten"]),
+        ("m.ok==TRUE", ["three"]),
+        ("m.ok!=false", ["three"]),
+    ],
+)
+def test_parse_where_compares_numbers_as_numbers_and_bools_as_bools(expr, matches):
+    from _canary.app.query_helpers import parse_where as _parse_where
+
+    jobs = {
+        "ten": {"m": {"iters": 10, "ok": False, "big": 1000}},
+        "three": {"m": {"iters": 3, "ok": True, "big": 1000.0}},
+    }
+    pred = _parse_where(expr)
+    assert [name for name, job in jobs.items() if pred(job)] == matches
+
+
 def test_parse_where_invalid_expression_raises():
     from _canary.app.query_helpers import parse_where as _parse_where
 

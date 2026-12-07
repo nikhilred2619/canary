@@ -214,8 +214,9 @@ def parse_where(expr: str) -> Any:
     (``measurements."myplugin.loss"<0.1`` for a key holding dots)
     where OP is one of  ==  !=  >  <  >=  <=
     and value is treated as a string (case-insensitive for status fields).
-    Numeric fields (int/float) are compared numerically so that expressions
-    like ``timings.queue_wait>3600`` work correctly.  If the actual field
+    Numeric fields (int/float) are compared numerically, against any number
+    (``timings.queue_wait>3600``, ``x<2.5``, ``x>1e2``), and boolean fields
+    against ``true`` or ``false`` (any case).  If the actual field
     value is ``None`` (e.g. a batch whose timing has not yet been recorded),
     ordered comparisons (``>  <  >=  <=``) return ``False``; equality (``==``)
     also returns ``False`` while ``!=`` returns ``True``.
@@ -249,10 +250,13 @@ def parse_where(expr: str) -> Any:
         """
         if actual is None:
             return None
-        if isinstance(actual, (int, float)):
+        if isinstance(actual, bool):  # before int: bool("false") is True
+            if expected.lower() in ("true", "false"):
+                return actual, expected.lower() == "true"
+        elif isinstance(actual, (int, float)):
             try:
-                return actual, type(actual)(expected)
-            except (ValueError, TypeError):
+                return float(actual), float(expected)
+            except ValueError:
                 pass
         # Fall back to string comparison (case-insensitive for outcomes/categories)
         return str(actual).upper(), expected.upper()
