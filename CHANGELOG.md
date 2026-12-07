@@ -1,11 +1,16 @@
 # Changelog
 
-## 26.12.7: rerunning a results directory, jobs after a blocked dependency, ctest compatibility, rc files, TUI logs, server inbox
+## 26.12.7: rerunning a results directory, jobs after a blocked dependency, ctest compatibility, rc files, TUI logs, server inbox, overlapping dependencies
 
 - **`canary run TestResults/<dir>` reruns the jobs under `<dir>`.**  It reported
   `no jobs to run` for any directory of the results view: only the exact path of a test
   file selected anything.  `canary rebaseline` and `canary runhook` given a results
   directory, and reruns by view path, were affected the same way.
+- **Two `depends_on` patterns may match the same job.**  `depends_on("base.n=*")` with
+  `depends_on("base.n=1")`, or the same pattern twice, aborted `canary run` with `UNIQUE
+  constraint failed: spec_deps.spec_id, spec_deps.dep_id`; `.vvt` `depends on` lines did
+  the same.  The job is now one dependency.  If the patterns disagree on the condition (one
+  needs success, one accepts any result), collection fails with an error naming both.
 - **A deeply nested inbox envelope no longer stops the server from starting.**  A request
   file nested too deeply to parse (200,000 `[`) was never answered and stayed in the
   server's `accepting/` directory, and every later `canary server start` exited on it with

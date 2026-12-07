@@ -111,6 +111,45 @@ def _find_matching_specs(
     return matched_specs
 
 
+def _resolve_spec(
+    spec: "JobSpecIR", ctx: ResolveContext
+) -> tuple[list[str], list[tuple[int, list[str]]], list[str]]:
+    """Match each of *spec*'s selectors: its upstream ids, the ids per selector, and errors.
+
+    An upstream matched by more than one selector is listed once.  The selectors must
+    agree on ``when``: which one should decide is the author's to say.
+    """
+    flat: list[str] = []
+    groups: list[tuple[int, list[str]]] = []
+    errors: list[str] = []
+    selected_by: dict[str, "DependencySelector"] = {}
+    for i, dp in enumerate(spec.dependencies):
+        dep_ids = [d.id for d in _find_matching_specs(dp, spec, ctx)]
+        errors.extend(_decorate_dependency_errors(spec, dp.verify(len(dep_ids))))
+        groups.append((i, dep_ids))
+        for dep_id in dep_ids:
+            first = selected_by.setdefault(dep_id, dp)
+            if first is dp:
+                flat.append(dep_id)
+            elif _condition(first.when) != _condition(dp.when):
+                name = ctx.spec_map[dep_id].display_name()
+                errors.extend(
+                    _decorate_dependency_errors(
+                        spec,
+                        [
+                            f"{first.pattern!r} (when={first.when}) and {dp.pattern!r} "
+                            f"(when={dp.when}) in {spec.file_path} both match {name}; "
+                            "make them agree, or keep the upstream out of one of them"
+                        ],
+                    )
+                )
+    return flat, groups, errors
+
+
+def _condition(when: str) -> str:
+    return "always" if when == "*" else when
+
+
 def _resolve_dependencies_serial(
     specs_to_resolve: list["JobSpecIR"], ctx: ResolveContext
 ) -> tuple[dict[str, list[str]], dict[str, list[tuple[int, list[str]]]], list[str]]:
@@ -137,16 +176,8 @@ def _resolve_dependencies_serial(
             groups_by_id[spec.id] = []
             continue
 
-        flat: list[str] = []
-        groups: list[tuple[int, list[str]]] = []
-
-        for i, dp in enumerate(spec.dependencies):
-            deps = _find_matching_specs(dp, spec, ctx)
-            dep_ids = [d.id for d in deps]
-            errors.extend(_decorate_dependency_errors(spec, dp.verify(len(dep_ids))))
-            groups.append((i, dep_ids))
-            flat.extend(dep_ids)
-
+        flat, groups, errs = _resolve_spec(spec, ctx)
+        errors.extend(errs)
         edges_by_id[spec.id] = flat
         groups_by_id[spec.id] = groups
 
@@ -168,21 +199,7 @@ def _resolve_dependencies_parallel(
         return {}, {}, []
 
     def work(spec: "JobSpecIR") -> tuple[str, list[str], list[tuple[int, list[str]]], list[str]]:
-        if not spec.dependencies:
-            return spec.id, [], [], []
-
-        flat: list[str] = []
-        groups: list[tuple[int, list[str]]] = []
-        errs: list[str] = []
-
-        for i, dp in enumerate(spec.dependencies):
-            deps = _find_matching_specs(dp, spec, ctx)
-            dep_ids = [d.id for d in deps]
-            errs.extend(_decorate_dependency_errors(spec, dp.verify(len(dep_ids))))
-            groups.append((i, dep_ids))
-            flat.extend(dep_ids)
-
-        return spec.id, flat, groups, errs
+        return spec.id, *_resolve_spec(spec, ctx)
 
     num_workers = min(os.cpu_count() or 4, len(specs_to_resolve))
     edges_by_id: dict[str, list[str]] = {}
