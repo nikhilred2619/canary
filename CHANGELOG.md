@@ -22,6 +22,8 @@
     whose markup is invalid is printed as plain text rather than dropped with a
     `--- Logging error ---` traceback.
 - **CLI fixes:**
+  - A run that ends with `no jobs to run` no longer leaves a session behind, counted by
+    `canary info` and listed by `canary query sessions` as running for ever.
   - `canary query --where` compares numbers as numbers (`iters>2.5` and `big>1e2` on an
     int field) and booleans with `true`/`false`: `ok==false` matched the jobs where `ok`
     was true.

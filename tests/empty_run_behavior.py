@@ -3,6 +3,8 @@
 # SPDX-License-Identifier: MIT
 """Tests for workspace.run() behaviour when the result set is empty.
 
+An empty run exits with code 7 and leaves no session behind.
+
 Two tests that previously called workspace.run() just to populate prior-
 run state (triggering subprocess overhead) now seed the workspace database
 directly.  The remaining two tests still need workspace.run() because they
@@ -27,6 +29,11 @@ from _canary.workspace.workspace import Workspace
 def write(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
+
+
+def _sessions(workspace: Workspace) -> set[str]:
+    sessions = workspace.sessions_dir
+    return {p.name for p in sessions.iterdir()} if sessions.is_dir() else set()
 
 
 def _seed_passed_job(workspace: Workspace, spec: JobSpec) -> None:
@@ -60,10 +67,12 @@ def test_workspace_run_empty_specs_raises_notests(tmp_path):
     with working_dir(root), canary.config.override():
         workspace = Workspace.create(root)
 
+        before = _sessions(workspace)
         with pytest.raises(StopExecution) as exc:
             Engine(workspace).run([], only="all")
 
         assert exc.value.exit_code == 7
+        assert _sessions(workspace) == before  # no session left running
 
 
 def test_workspace_run_all_masked_specs_raises_notests(tmp_path):
@@ -84,10 +93,12 @@ def test():
         workspace = Workspace.create(root)
         specs = Engine(workspace).collect({str(root): []})
 
+        before = _sessions(workspace)
         with pytest.raises(StopExecution) as exc:
             Engine(workspace).run(specs, only="all")
 
         assert exc.value.exit_code == 7
+        assert _sessions(workspace) == before  # no session left running
 
 
 def test_only_changed_with_no_changes_raises_notests(tmp_path):
@@ -118,10 +129,12 @@ if __name__ == "__main__":
         # Seed a prior SUCCESS without running jobs.
         _seed_passed_job(workspace, specs[0])
 
+        before = _sessions(workspace)
         with pytest.raises(StopExecution) as exc:
             Engine(workspace).run(specs, only="changed")
 
         assert exc.value.exit_code == 7
+        assert _sessions(workspace) == before  # no session left running
 
 
 def test_only_not_pass_after_all_pass_raises_notests(tmp_path):
@@ -151,7 +164,9 @@ if __name__ == "__main__":
         # Seed a prior SUCCESS without running jobs.
         _seed_passed_job(workspace, specs[0])
 
+        before = _sessions(workspace)
         with pytest.raises(StopExecution) as exc:
             Engine(workspace).run(specs, only="not_pass")
 
         assert exc.value.exit_code == 7
+        assert _sessions(workspace) == before  # no session left running

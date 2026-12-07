@@ -18,6 +18,7 @@ Session preparation and execution.
 import datetime
 import functools
 import os
+import shutil
 from collections import Counter
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -345,6 +346,12 @@ class Engine:
             if live_view := view_manager.start():
                 ws.register_view(live_view)
             self._run_session(s, self._context(view_manager), parent=is_parent)
+        except StopExecution:
+            if is_parent and not s.reused and not s.ran:
+                # Nothing ran: left behind, the session would be listed and counted as
+                # running for ever.
+                shutil.rmtree(s.prefix, ignore_errors=True)
+            raise
         finally:
             if listener is not None:
                 listener.stop_and_join()
