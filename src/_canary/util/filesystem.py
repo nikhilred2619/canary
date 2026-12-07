@@ -123,9 +123,13 @@ def which(
         paths.extend(path)
 
     for name in args:
-        exe = os.path.abspath(name)
-        if os.path.isfile(exe) and os.access(exe, os.X_OK):
-            return exe
+        if os.sep in name or (os.altsep and os.altsep in name):
+            # A path names the file itself; a bare name is only looked up on the path,
+            # never in the current directory, as with a shell.
+            exe = os.path.abspath(name)
+            if os.path.isfile(exe) and os.access(exe, os.X_OK):
+                return exe
+            continue
         for directory in paths:
             exe = os.path.join(directory, name)
             if os.path.isfile(exe) and os.access(exe, os.X_OK):

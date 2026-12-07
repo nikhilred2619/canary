@@ -185,14 +185,15 @@ class Duration:
 
         if re.search(r"(?xm)(?:\s|^)([-+]*(?:\d+\.\d*|\.?\d+)(?:[eE][-+]?\d+)?)(?=\s|$)", duration):
             return timedelta(seconds=sign * float(duration))
-        elif re.search(r"^\d{1,2}:\d{1,2}:\d{1,2}(\.\d+)?$", duration):
+        elif re.search(r"^\d+:\d{1,2}:\d{1,2}(\.\d+)?$", duration):
             hours, minutes, seconds = [float(_) for _ in duration.split(":")]
             units = Duration.units
             microseconds = hours * units["h"] + minutes * units["m"] + seconds * units["s"]
             return timedelta(microseconds=sign * microseconds / Duration._microsecond_size)
-        elif re.search(r"^\d{1,2}:\d{1,2}(\.\d+)?$", duration):
+        elif re.search(r"^\d+:\d{1,2}(\.\d+)?$", duration):
             minutes, seconds = [float(_) for _ in duration.split(":")]
-            microseconds = minutes * 60.0 + seconds * 1.0
+            units = Duration.units
+            microseconds = minutes * units["m"] + seconds * units["s"]
             return timedelta(microseconds=sign * microseconds / Duration._microsecond_size)
 
         matches = list(Duration._re.finditer(duration))

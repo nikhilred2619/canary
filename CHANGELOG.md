@@ -1,6 +1,6 @@
 # Changelog
 
-## 26.12.7: rerunning a results directory, jobs after a blocked dependency, ctest compatibility, rc files, TUI logs, server inbox and signals, overlapping dependencies, smaller lock files
+## 26.12.7: rerunning a results directory, jobs after a blocked dependency, ctest compatibility, rc files, TUI logs, server inbox and signals, overlapping dependencies, smaller lock files, utility fixes
 
 - **`canary run TestResults/<dir>` reruns the jobs under `<dir>`.**  It reported
   `no jobs to run` for any directory of the results view: only the exact path of a test
@@ -11,6 +11,16 @@
   constraint failed: spec_deps.spec_id, spec_deps.dep_id`; `.vvt` `depends on` lines did
   the same.  The job is now one dependency.  If the patterns disagree on the condition (one
   needs success, one accepts any result), collection fails with an error naming both.
+- **Utility fixes:**
+  - A program canary runs by name (`git`, `rsync`, the editor) is looked up only on
+    `PATH`; an executable of that name in the current directory was run first.
+  - Capturing a command's output that is not valid UTF-8 no longer fails the command with
+    `Unknown failure occurred`; the bytes become replacement characters.
+  - A duration written `MM:SS` is minutes and seconds: `1:30` is 90 s, so a `10:00`
+    timeout is no longer 0.  `90:00` and `100:00:00` are accepted.
+  - Log messages keep bracketed text that is not a style (`[abc]`, `[/tmp/x.log]`); one
+    whose markup is invalid is printed as plain text rather than dropped with a
+    `--- Logging error ---` traceback.
 - **A job's `testcase.lock` grows with its upstream jobs, not with its paths to them.**
   Each dependency in a lock held its whole upstream job, which held its own, so a job
   reached by several paths was written once per path.  In 8 stages of 3 jobs, each stage

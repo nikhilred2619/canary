@@ -57,3 +57,9 @@ def test_timeout_kills_process_group(tmp_path):
         exe("-c", cmd, timeout=0.5)
 
     assert not marker.exists()
+
+
+def test_captured_output_that_is_not_utf8_keeps_the_return_code():
+    result = Executable("printf")(r"\377\376ok\n", output=str)
+    assert result.returncode == 0
+    assert result.out == "��ok\n"

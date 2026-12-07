@@ -68,3 +68,19 @@ def test_hhmmss_formats_sub_threshold_with_fractional_precision():
 def test_hhmmss_rejects_negative_durations():
     with pytest.raises(ValueError, match="nonnegative duration"):
         hhmmss(-1)
+
+
+@pytest.mark.parametrize(
+    "text,seconds",
+    [
+        ("1:30", 90.0),
+        ("01:30", 90.0),
+        ("1:30.5", 90.5),
+        ("-1:30", -90.0),
+        ("90:00", 5400.0),
+        ("1:30:00", 5400.0),
+        ("100:00:00", 360000.0),
+    ],
+)
+def test_clock_forms_are_minutes_and_seconds_or_hours_minutes_and_seconds(text, seconds):
+    assert time_in_seconds(text) == seconds
