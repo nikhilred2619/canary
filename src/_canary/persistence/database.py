@@ -775,7 +775,8 @@ class WorkspaceDatabase:
             List of result dicts (see :meth:`_reconstruct_results`), oldest first.
         """
         rows = self.connection.execute(
-            "SELECT * FROM results WHERE spec_id LIKE ? ORDER BY session ASC", (f"{id}%",)
+            "SELECT * FROM results WHERE spec_id LIKE ? ESCAPE '\\' ORDER BY session ASC",
+            (_escape_like(id) + "%",),
         ).fetchall()
         data: list[dict] = []
         for row in rows:

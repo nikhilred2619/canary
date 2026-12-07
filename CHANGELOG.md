@@ -24,6 +24,12 @@
 - **CLI fixes:**
   - A run that ends with `no jobs to run` no longer leaves a session behind, counted by
     `canary info` and listed by `canary query sessions` as running for ever.
+  - `canary status --json` lists the jobs the table would: every job with `--all` or in
+    a small run, only failures with `--failed`.  It listed only the default failure
+    categories.  An explicit `-r` is now honoured in a small run's table too.
+  - `canary status NAME` shows the history of the job `NAME` names, as `canary log` does;
+    an argument naming no job is an error.  It matched only id prefixes, printed an
+    empty table otherwise, and treated `%` and `_` as wildcards.
   - `canary query --where` compares numbers as numbers (`iters>2.5` and `big>1e2` on an
     int field) and booleans with `true`/`false`: `ok==false` matched the jobs where `ok`
     was true.

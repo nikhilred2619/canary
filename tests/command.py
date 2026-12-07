@@ -419,6 +419,42 @@ def test_status_failed_flag(setup, capsys):
         assert run_status(show_failed_only=True) == 0
 
 
+@pytest.fixture(scope="module")
+def pass_and_fail(tmp_path_factory):
+    """A workspace with one passing and one failing job."""
+    d = tmp_path_factory.mktemp("canary-status")
+    (d / "good.pyt").write_text('import sys\nif __name__ == "__main__":\n    sys.exit(0)\n')
+    (d / "bad.pyt").write_text('import sys\nif __name__ == "__main__":\n    sys.exit(1)\n')
+    with working_dir(d):
+        CanaryCommand("run")("-w", ".", check=False)
+    return d
+
+
+@pytest.mark.parametrize(
+    "args,names",
+    [
+        ([], ["bad", "good"]),
+        (["-a"], ["bad", "good"]),
+        (["--failed"], ["bad"]),
+        (["-r", "f"], ["bad"]),
+        (["-r", "p"], ["good"]),
+    ],
+    ids=["small-run", "all", "failed", "r-f", "r-p"],
+)
+def test_status_json_lists_the_jobs_the_table_would(pass_and_fail, args, names):
+    with working_dir(pass_and_fail):
+        cp = CanaryCommand("status")("--json", *args, capture_output=True, text=True)
+    assert sorted(job["name"] for job in json.loads(cp.stdout)) == names
+
+
+def test_status_of_a_job_name_shows_its_history_and_of_an_unknown_one_fails(pass_and_fail):
+    with working_dir(pass_and_fail):
+        cp = CanaryCommand("status")("good", capture_output=True, text=True)
+        assert "good" in cp.stdout and "bad" not in cp.stdout
+        for unknown in ("nosuch", "%"):
+            assert CanaryCommand("status")(unknown, capture_output=True).returncode != 0
+
+
 def test_status_build_summary_all_pass():
     """_build_summary_line returns green all-pass message when every row passes."""
     from _canary.cli.status import _build_summary_line

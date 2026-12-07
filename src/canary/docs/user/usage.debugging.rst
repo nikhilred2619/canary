@@ -178,7 +178,7 @@ Check the dependency's status and log:
 
 .. code-block:: console
 
-   $ canary status dependency.pyt
+   $ canary status DEPENDENCY_JOB_ID
    $ canary log DEPENDENCY_JOB_ID
 
 Rerun the dependency once fixed:
