@@ -1,6 +1,6 @@
 # Changelog
 
-## 26.12.7: rerunning a results directory, jobs after a blocked dependency, ctest compatibility, rc files, TUI logs, server inbox and signals, overlapping dependencies
+## 26.12.7: rerunning a results directory, jobs after a blocked dependency, ctest compatibility, rc files, TUI logs, server inbox and signals, overlapping dependencies, smaller lock files
 
 - **`canary run TestResults/<dir>` reruns the jobs under `<dir>`.**  It reported
   `no jobs to run` for any directory of the results view: only the exact path of a test
@@ -11,6 +11,14 @@
   constraint failed: spec_deps.spec_id, spec_deps.dep_id`; `.vvt` `depends on` lines did
   the same.  The job is now one dependency.  If the patterns disagree on the condition (one
   needs success, one accepts any result), collection fails with an error naming both.
+- **A job's `testcase.lock` grows with its upstream jobs, not with its paths to them.**
+  Each dependency in a lock held its whole upstream job, which held its own, so a job
+  reached by several paths was written once per path.  In 8 stages of 3 jobs, each stage
+  depending on the one before, a last-stage lock was 36 MB and the run took 41 s.  A lock
+  now stores each upstream job once, in an `upstream` table, and each dependency as
+  `{"job": {"id": ...}, "when": ...}`; the same run writes 150 KB locks and takes 12 s.
+  `canary query job`, which prints the lock, shows them that way, with the upstream jobs
+  under `upstream`.  Older lock files still load.
 - **The server keeps serving while it interrupts a request.**  Cancelling a running
   request, or stopping the server during one, blocked the server for as long as the
   request took to exit, up to 10 s after each of SIGINT, SIGTERM and SIGKILL: no

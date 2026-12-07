@@ -96,7 +96,9 @@ class Dependency:
     when: str | None
 
     def __serialize__(self) -> dict[str, Any]:
-        return {"job": self.job, "when": self.when}
+        # The upstream job is stored once, in the ``upstream`` table of the job being
+        # saved (Job.__serialize__): nested here, it was repeated on every path to it.
+        return {"job": {"id": self.job.id}, "when": self.when}
 
     @classmethod
     def __deserialize__(cls, d: dict) -> "Dependency":
@@ -472,6 +474,32 @@ def find_dependency(
     return matches[0] if matches else None
 
 
+class _UpstreamJob:
+    """A job in its dependent's ``upstream`` table, stored without a table of its own."""
+
+    __slots__ = ("job",)
+
+    def __init__(self, job: "Job") -> None:
+        self.job = job
+
+    def __serialize__(self) -> dict[str, Any]:
+        return self.job._fields()
+
+    @classmethod
+    def __deserialize__(cls, d: dict[str, Any]) -> "Job":
+        return Job.__deserialize__(d)
+
+
+def _resolve(dep: Dependency, table: Mapping[str, "Job"]) -> Dependency:
+    """*dep* with its upstream taken from *table*, if it holds only the upstream's id.
+
+    Lock files written before the ``upstream`` table nest the whole upstream job.
+    """
+    if isinstance(dep.job, Mapping):
+        return Dependency(job=table[dep.job["id"]], when=dep.when)
+    return dep
+
+
 class Job(BaseJob):
     def __init__(
         self,
@@ -513,6 +541,10 @@ class Job(BaseJob):
         return self.spec.display_name()
 
     def __serialize__(self) -> dict[str, Any]:
+        upstream = {job.id: _UpstreamJob(job) for job in self.upstream_jobs()}
+        return self._fields() | {"upstream": upstream}
+
+    def _fields(self) -> dict[str, Any]:
         return super().__serialize__() | {
             "spec": self.spec,
             "workspace": self.workspace,
@@ -543,6 +575,9 @@ class Job(BaseJob):
         if mask := d.get("mask"):
             obj._mask = mask
         obj.records = list(d.get("records") or [])
+        if table := d.get("upstream"):
+            for job in (*table.values(), obj):
+                job.dependencies = [_resolve(dep, table) for dep in job.dependencies]
         return obj
 
     def add_record(self, kind: str, record: dict[str, Any], *, author: str) -> dict[str, Any]:
@@ -574,6 +609,17 @@ class Job(BaseJob):
     @property
     def upstreams(self) -> list["Job"]:
         return [d.job for d in self.dependencies]
+
+    def upstream_jobs(self) -> list["Job"]:
+        """Every job this one depends on, directly or not, each once."""
+        seen: dict[str, Job] = {}
+        stack = list(self.upstreams)
+        while stack:
+            job = stack.pop()
+            if job.id not in seen and job is not self:
+                seen[job.id] = job
+                stack.extend(job.upstreams)
+        return list(seen.values())
 
     def get_dependency(self, name: str | None = None, /, **params: Any) -> "Job | None":
         """The dependency named *name* (name or family) whose parameters include *params*."""

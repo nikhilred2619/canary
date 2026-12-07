@@ -79,7 +79,8 @@ def test_lock_with_an_absolute_root_is_rebased_to_where_it_is(moved):
     path = lock(second, "down")
     data = json.loads(path.read_text())
     data["workspace"]["root"] = "/nowhere/.canary/sessions/" + second.name
-    data["dependencies"][0]["job"]["workspace"]["root"] = "/nowhere/" + first.name
+    upstream = data["upstream"][data["dependencies"][0]["job"]["id"]]
+    upstream["workspace"]["root"] = "/nowhere/" + first.name
     path.write_text(json.dumps(data))
     instance = load_instance(path)
     assert Path(instance.working_directory) == second / "down"

@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
+import json as rawjson
 import types
 from pathlib import Path
 
@@ -274,13 +275,12 @@ def test_job_mask_override(spec: JobSpec, space):
     assert job.mask.reason == "nope"
 
 
-def test_dependency_roundtrip_json(spec: JobSpec, space):
+def test_dependency_json_holds_only_the_upstream_id(spec: JobSpec, space):
     j = Job(spec=spec, workspace=space)
     dep = Dependency(job=j, when="on_success")
     out = json.loads(json.dumps(dep))
     assert out.when == dep.when
-    assert isinstance(out.job, Job)
-    assert out.job.id == j.id
+    assert out.job == {"id": j.id}
 
 
 def test_job_roundtrip_json_includes_base_state(spec: JobSpec, space):
@@ -333,11 +333,7 @@ def test_job_deserialize_honors_stored_rparameters(spec: JobSpec, space, monkeyp
 
 
 def test_job_dependency_graph_roundtrip_json(repo: Path, space, tmp_path):
-    """
-    Ensure a Job with dependencies serializes and loads without errors.
-    (Note: this will duplicate the dependent Job object; if you later want
-    identity preservation, you'll need an id-based scheme.)
-    """
+    """Ensure a Job with dependencies serializes and loads without errors."""
     f = Path("suite/test_x.py")
     spec_a = JobSpec(file_root=repo, file_path=f, id="a" * 64, family="a", timeout=10.0)
     spec_b = JobSpec(file_root=repo, file_path=f, id="b" * 64, family="b", timeout=10.0)
@@ -354,6 +350,84 @@ def test_job_dependency_graph_roundtrip_json(repo: Path, space, tmp_path):
     assert isinstance(out, Job)
     assert out.dependencies[0].when == "on_success"
     assert out.dependencies[0].job.id == job_a.id
+
+
+def _chain(repo: Path, space, families: str, *, diamond: bool = False) -> list[Job]:
+    """Jobs for *families*, each depending on the one before (and, if *diamond*, on the
+    one before that too)."""
+    jobs: list[Job] = []
+    for family in families:
+        spec = JobSpec(
+            file_root=repo,
+            file_path=Path(f"{family}.pyt"),
+            id=family * 64,
+            family=family,
+            timeout=10.0,
+        )
+        upstreams = jobs[-2:] if diamond else jobs[-1:]
+        deps = [Dependency(job=up, when="on_success") for up in upstreams]
+        jobs.append(Job(spec=spec, workspace=space, dependencies=deps))
+    return jobs
+
+
+def test_a_shared_upstream_is_stored_once_and_loaded_as_one_job(repo: Path, space):
+    *_, last = _chain(repo, space, "abcd", diamond=True)  # c and d both reach b and a
+    stored = rawjson.loads(json.dumps(last))
+    assert sorted(stored["upstream"]) == ["a" * 64, "b" * 64, "c" * 64]
+    assert stored["dependencies"][0]["job"] == {"id": "b" * 64}
+    out = json.loads(json.dumps(last))
+    b_via_d, c_via_d = (d.job for d in out.dependencies)
+    a_via_c, b_via_c = (d.job for d in c_via_d.dependencies)
+    assert b_via_d is b_via_c
+    assert a_via_c is b_via_c.dependencies[0].job
+
+
+def test_a_shared_upstream_is_one_test_instance(repo: Path, space):
+    from _canary.core.testinst import from_job
+
+    *_, last = _chain(repo, space, "abcd", diamond=True)
+    b, c = from_job(last).dependencies
+    assert c.dependencies[1] is b
+
+
+def test_lock_size_grows_linearly_with_the_upstream_jobs(repo: Path, space):
+    jobs = _chain(repo, space, "abcdefghijklmnop", diamond=True)
+    sizes = [len(json.dumps(job)) for job in jobs]
+    steps = [b - a for a, b in zip(sizes, sizes[1:])]
+    assert max(steps) < 2 * min(steps), sizes
+
+
+def test_a_lock_nesting_its_upstream_jobs_still_loads(repo: Path, space, monkeypatch):
+    """Locks written before the upstream table nest each upstream job in its dependency."""
+    *_, last = _chain(repo, space, "abc")
+    monkeypatch.setattr(Dependency, "__serialize__", lambda d: {"job": d.job, "when": d.when})
+    monkeypatch.setattr(Job, "__serialize__", Job._fields)
+    old = json.dumps(last)
+    monkeypatch.undo()
+    assert "upstream" not in rawjson.loads(old)
+    out = json.loads(old)
+    assert isinstance(out, Job)
+    [b] = [d.job for d in out.dependencies]
+    assert isinstance(b, Job) and b.id == "b" * 64
+    assert [d.job.id for d in b.dependencies] == ["a" * 64]
+
+
+def test_a_job_reaches_its_upstreams_upstream_from_its_lock(tmp_path):
+    from _canary.testing import CanaryCommand
+    from _canary.util.filesystem import working_dir
+
+    (tmp_path / "a.pyt").write_text("")
+    (tmp_path / "b.pyt").write_text("import canary_pyt\ncanary_pyt.directives.depends_on('a')\n")
+    (tmp_path / "c.pyt").write_text(
+        "import canary, canary_pyt\n"
+        "canary_pyt.directives.depends_on('b')\n"
+        "if __name__ == '__main__':\n"
+        "    [b] = canary.get_instance().dependencies\n"
+        "    assert [d.name for d in b.dependencies] == ['a']\n"
+    )
+    with working_dir(str(tmp_path)):
+        cp = CanaryCommand("run")("-w", ".", check=False)
+    assert cp.returncode == 0, cp.stderr
 
 
 def test_job_saves_numpy_measurements(spec: JobSpec, space):

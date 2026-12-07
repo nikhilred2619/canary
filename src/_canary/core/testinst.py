@@ -192,10 +192,11 @@ def get_parameters(spec: "JobSpec") -> dict[str, Any]:
     return params
 
 
-def from_job(job: "Job") -> TestInstance:
-    dependencies: list[TestInstance] = []
-    for dep in job.dependencies:
-        dependencies.append(from_job(dep.job))
+def from_job(job: "Job", _made: dict[str, TestInstance] | None = None) -> TestInstance:
+    made: dict[str, TestInstance] = {} if _made is None else _made
+    if job.id in made:  # an upstream reached by more than one path
+        return made[job.id]
+    dependencies: list[TestInstance] = [from_job(dep.job, made) for dep in job.dependencies]
 
     parameters: Parameters
     cls: Type[TestInstance]
@@ -248,6 +249,7 @@ def from_job(job: "Job") -> TestInstance:
         efile=job.stderr,
         lockfile=str(job.workspace.dir / "testcase.lock"),
     )
+    made[job.id] = instance
     return instance
 
 
