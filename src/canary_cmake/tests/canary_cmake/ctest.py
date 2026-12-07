@@ -357,3 +357,18 @@ set_tests_properties(test1 PROPERTIES RESOURCE_GROUPS "2,gpus:2;gpus:4,gpus:1,cr
             assert job.variables["CTEST_RESOURCE_GROUP_1_GPUS"] == "id:2,slots:2"
             assert job.variables["CTEST_RESOURCE_GROUP_2_GPUS"] == "id:1,slots:4;id:3,slots:1"
             assert job.variables["CTEST_RESOURCE_GROUP_2_CRYPTO_CHIPS"] == "id:card0,slots:2"
+
+
+def test_resource_group_vars_report_each_groups_slots():
+    from types import SimpleNamespace
+
+    from canary_cmake.ctest import resource_groups_vars
+
+    groups = [[{"type": "gpus", "slots": 2}], [{"type": "gpus", "slots": 2}]]
+    job = SimpleNamespace(
+        spec=SimpleNamespace(attributes={"resource_groups": groups}),
+        resources={"gpus": [{"id": "0", "slots": 4}]},
+    )
+    variables = resource_groups_vars(job)  # ty: ignore[invalid-argument-type]
+    assert variables["CTEST_RESOURCE_GROUP_0_GPUS"] == "id:0,slots:2"
+    assert variables["CTEST_RESOURCE_GROUP_1_GPUS"] == "id:0,slots:2"

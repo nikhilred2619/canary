@@ -406,7 +406,7 @@ def resource_groups_vars(job: canary.Job) -> dict[str, str]:
                     id = inst["id"]
                     if id.startswith(("NVIDIA:", "AMD:")):
                         id = id.split(":")[1]
-                    spec.append(f"id:{id},slots:{inst['slots']}")
+                    spec.append(f"id:{id},slots:{slots}")
                     inst["slots"] = inst["slots"] - slots
                     break
             else:
