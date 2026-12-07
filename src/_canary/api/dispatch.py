@@ -272,7 +272,7 @@ def accept(
     if isinstance(envelope, (str, bytes)):
         try:
             envelope = json.loads(envelope)
-        except ValueError as exc:
+        except (ValueError, RecursionError) as exc:
             bad_json = f"invalid JSON: {exc}"
     path = envelope.get("path", "") if isinstance(envelope, dict) else ""
     path = path if isinstance(path, str) else ""

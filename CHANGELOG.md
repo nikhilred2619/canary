@@ -1,11 +1,17 @@
 # Changelog
 
-## 26.12.7: rerunning a results directory, jobs after a blocked dependency, ctest compatibility, rc files, TUI logs
+## 26.12.7: rerunning a results directory, jobs after a blocked dependency, ctest compatibility, rc files, TUI logs, server inbox
 
 - **`canary run TestResults/<dir>` reruns the jobs under `<dir>`.**  It reported
   `no jobs to run` for any directory of the results view: only the exact path of a test
   file selected anything.  `canary rebaseline` and `canary runhook` given a results
   directory, and reruns by view path, were affected the same way.
+- **A deeply nested inbox envelope no longer stops the server from starting.**  A request
+  file nested too deeply to parse (200,000 `[`) was never answered and stayed in the
+  server's `accepting/` directory, and every later `canary server start` exited on it with
+  `Stack overflow ... while decoding a JSON array`.  It is now answered `400 invalid JSON`.
+  A file whose acceptance fails for any other unexpected reason is moved to `rejected/`,
+  with the error as its reason.
 - **Opening a job's log no longer exits `canary tui`.**  Enter on a job that was loaded
   but has not run (`NOTRUN`) exited with `no matching test job found`, and on a job whose
   output is not valid UTF-8 with `UnicodeDecodeError`.  The first now opens an empty log,
