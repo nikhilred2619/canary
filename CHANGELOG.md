@@ -1,11 +1,14 @@
 # Changelog
 
-## 26.12.7: rerunning a results directory, ctest fixtures, tests and resource specs
+## 26.12.7: rerunning a results directory, jobs after a blocked dependency, ctest compatibility
 
 - **`canary run TestResults/<dir>` reruns the jobs under `<dir>`.**  It reported
   `no jobs to run` for any directory of the results view: only the exact path of a test
   file selected anything.  `canary rebaseline` and `canary runhook` given a results
   directory, and reruns by view path, were affected the same way.
+- **A job runs after a blocked dependency when it accepts any result.**  A job depending
+  on another with `result="*"` (or `when="always"`) was itself reported `BLOCKED`, "Job
+  could not be scheduled", when that dependency was blocked by a failure further up.
 - **CTest projects with cleanup fixtures run.**  Any project with a `FIXTURES_CLEANUP`
   test failed to collect with `UNIQUE constraint failed: spec_deps.spec_id,
   spec_deps.dep_id`.  As in ctest, a fixture's cleanup tests now run after its setup and
