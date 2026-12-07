@@ -11,6 +11,12 @@
   constraint failed: spec_deps.spec_id, spec_deps.dep_id`; `.vvt` `depends on` lines did
   the same.  The job is now one dependency.  If the patterns disagree on the condition (one
   needs success, one accepts any result), collection fails with an error naming both.
+- **The server keeps serving while it interrupts a request.**  Cancelling a running
+  request, or stopping the server during one, blocked the server for as long as the
+  request took to exit, up to 10 s after each of SIGINT, SIGTERM and SIGKILL: no
+  heartbeat, inbox or reads.  Once the heartbeat was 10 s old, a second `canary server
+  start` took over the workspace.  The signals are now sent from the server's loop, which
+  goes on beating and serving, until all of the request's processes have exited.
 - **Two signals in quick succession stop the server.**  A second SIGTERM, SIGINT or SIGHUP
   arriving while the first was being handled (`timeout`, closing a terminal, Ctrl-C twice)
   could hang the server for good, so that only `kill -9` ended it.

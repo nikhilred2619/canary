@@ -380,8 +380,12 @@ class Server:
 
         running = self._running
         assert running is not None
-        if (running.directory / "cancel").exists() and running.proc.poll() is None:
-            self._interrupt(running, reason="cancelled")
+        if running.interrupt_reason is None and (running.directory / "cancel").exists():
+            if running.proc.poll() is None:
+                running.interrupt_reason = "cancelled"
+        if running.interrupt_reason is not None:
+            if running.escalate():
+                self._finish_interrupted(running)
             return
         code = running.proc.poll()
         if code is None:
@@ -392,21 +396,23 @@ class Server:
         self._running = None
 
     def _interrupt(self, running: "_Running", *, reason: str) -> None:
-        """Stop the request's child (SIGINT, then SIGTERM, then SIGKILL) and record it."""
+        """Stop the request's child and record it, beating meanwhile: the server is alive."""
+        if running.interrupt_reason is None:
+            running.interrupt_reason = reason
+        last_heartbeat = 0.0
+        while not running.escalate():
+            if time.time() - last_heartbeat >= HEARTBEAT_INTERVAL:
+                with contextlib.suppress(OSError):
+                    self._heartbeat()
+                last_heartbeat = time.time()
+            time.sleep(TICK)
+        self._finish_interrupted(running)
+
+    def _finish_interrupted(self, running: "_Running") -> None:
         from ...api import requests
 
-        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGKILL):
-            if running.proc.poll() is not None:
-                break
-            try:
-                os.killpg(running.proc.pid, sig)
-            except ProcessLookupError:
-                break
-            try:
-                running.proc.wait(INTERRUPT_GRACE)
-            except subprocess.TimeoutExpired:
-                continue
         running.finish_output()
+        reason = running.interrupt_reason or "interrupted"
         state = "cancelled" if reason == "cancelled" else "failed"
         requests.finish(running.directory, state, returncode=running.proc.poll(), reason=reason)
         requests.work_queue(self.workspace_root).ack(running.path)
@@ -489,11 +495,50 @@ class _Running:
     directory: Path
     request_id: str
     copiers: list[threading.Thread] = dataclasses.field(default_factory=list)
+    #: Why the request is being interrupted, once it is.
+    interrupt_reason: str | None = None
+    #: The signals still to send its process group, and when the next is due.
+    signals: list[int] = dataclasses.field(
+        default_factory=lambda: [signal.SIGINT, signal.SIGTERM, signal.SIGKILL]
+    )
+    next_signal: float = 0.0
+
+    def escalate(self) -> bool:
+        """Signal the child's process group if a signal is due; return whether it is gone.
+
+        A signal goes every ``INTERRUPT_GRACE`` seconds until the group is empty, never
+        waiting, so the caller keeps serving.  The group outlives the child when one of the
+        child's own children ignores the signal that ended it.  A group still there
+        ``INTERRUPT_GRACE`` after SIGKILL (a process in uninterruptible sleep, say) is left.
+        """
+        self.proc.poll()
+        if not _group_exists(self.proc.pid):
+            self.proc.wait()
+            return True
+        if time.monotonic() < self.next_signal:
+            return False
+        if not self.signals:
+            logger.warning(f"Request {self.request_id}'s processes did not exit after SIGKILL")
+            return True
+        with contextlib.suppress(OSError):
+            os.killpg(self.proc.pid, self.signals.pop(0))
+        self.next_signal = time.monotonic() + INTERRUPT_GRACE
+        return False
 
     def finish_output(self, timeout: float = 10.0) -> None:
         """Wait until the child's output has been copied (its pipes have closed)."""
         for copier in self.copiers:
             copier.join(timeout)
+
+
+def _group_exists(pgid: int) -> bool:
+    try:
+        os.killpg(pgid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass  # it holds a process the server may not signal
+    return True
 
 
 def _copy(pipe: IO[bytes], path: Path) -> threading.Thread:

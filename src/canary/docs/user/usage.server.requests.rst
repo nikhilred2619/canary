@@ -76,8 +76,9 @@ Cancelling
 ----------
 
 Create ``requests/<id>/cancel``.  A queued request never starts; a running work request is
-interrupted (SIGINT, then SIGTERM, then SIGKILL, 10 s apart); a running read is stopped.
-Either way the result is ``cancelled``.
+interrupted: its processes are sent SIGINT, then SIGTERM, then SIGKILL, 10 s apart, until
+all of them have exited, while the server goes on serving other requests.  A running read
+is stopped.  Either way the result is ``cancelled``.
 
 The result document
 -------------------
