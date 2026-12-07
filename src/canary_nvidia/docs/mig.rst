@@ -215,8 +215,10 @@ Interaction With Other Resource Options
    Discovery is skipped, as before, and the pool is trusted: Canary does not run
    ``nvidia-smi`` to check it.  A hand-written MIG device (``mig: true`` with ``uuid``,
    ``parent_uuid`` and ``gpu_instance_id``) is given the ``allocation_group`` and
-   ``allocation_class`` discovery would set, if missing.  HPC batch pools describe GPUs as
-   plain scheduler counts, so MIG rules do not apply to them.
+   ``allocation_class`` discovery would set, if missing.  MIG entries with malformed
+   GPU-instance metadata or invalid allocation constraints are rejected while loading
+   the pool, with an error identifying the entry.  HPC batch pools that describe GPUs
+   as plain scheduler counts do not carry MIG metadata, so MIG rules do not apply to them.
 
 ``-r gpus=N``
    Replaces the discovered devices with plain indices ``0..N-1``, as before.  Discovery

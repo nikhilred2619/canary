@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 import argparse
+import copy
 import os
 import shutil
 from typing import Any
@@ -54,9 +55,16 @@ def canary_resource_pool_update(config: "canary.Config", pool: "canary.ResourceP
     separately.
     """
     node = pool.first_node()
+    # File-backed and batch pools may already contain MIG devices. Validate
+    # every node, and replace the specs through the mutator so the core's
+    # cached constraint metadata is refreshed after deriving MIG constraints.
+    for each in pool.nodes:
+        gpus = each.get_resource("gpus") or []
+        if any(_is_mig(gpu) for gpu in gpus):
+            specs = copy.deepcopy(gpus)
+            _add_mig_constraints(specs)
+            each.set_resource("gpus", specs)
     if node.has_resource("gpus") and node.get_resource("gpus"):
-        for each in pool.nodes:
-            _add_mig_constraints(each.get_resource("gpus") or [])
         return
     result = _nvidia_smi_discover(config)
     if result is None:
@@ -76,23 +84,51 @@ def canary_resource_pool_update(config: "canary.Config", pool: "canary.ResourceP
             )
 
 
+def _mig_group_from_metadata(gpu: dict[str, Any]) -> str:
+    """Validate the metadata needed for deriving a MIG allocation group."""
+    properties = gpu["properties"]
+    rid = gpu.get("id", "<missing>")
+    parent = properties.get("parent_uuid")
+    if not isinstance(parent, str) or not parent.startswith("GPU-") or len(parent) == 4:
+        raise ValueError(f"MIG resource {rid!r}: invalid parent_uuid {parent!r}")
+    value = properties.get("gpu_instance_id")
+    if isinstance(value, bool) or not isinstance(value, (int, str)):
+        raise ValueError(f"MIG resource {rid!r}: invalid gpu_instance_id {value!r}")
+    try:
+        gi = int(value)
+    except ValueError as exc:
+        raise ValueError(f"MIG resource {rid!r}: invalid gpu_instance_id {value!r}") from exc
+    if gi < 0:
+        raise ValueError(f"MIG resource {rid!r}: invalid gpu_instance_id {value!r}")
+    return discovery.mig_allocation_group(parent, gi)
+
+
 def _add_mig_constraints(gpus: list[dict[str, Any]]) -> None:
-    """Give hand-written MIG device entries the constraints discovery would set."""
+    """Validate file-backed MIG entries and fill in missing constraints."""
     for gpu in gpus:
         if not _is_mig(gpu):
             continue
         properties = gpu["properties"]
-        if properties.get("allocation_group") in (None, ""):
-            if "parent_uuid" in properties and "gpu_instance_id" in properties:
-                try:
-                    gi = int(properties["gpu_instance_id"])
-                except (TypeError, ValueError):
-                    continue
-                properties["allocation_group"] = discovery.mig_allocation_group(
-                    str(properties["parent_uuid"]), gi
-                )
-        properties.setdefault("allocation_class", discovery.MIG_ALLOCATION_CLASS)
-        properties.setdefault("allocation_class_limit", discovery.CUDA_MAX_MIG_DEVICES)
+        # Validate even if the file already specifies a group. Preserve valid
+        # explicit groups (including discovery's conservative split-CI groups).
+        derived = _mig_group_from_metadata(gpu)
+        group = properties.get("allocation_group")
+        if group in (None, ""):
+            properties["allocation_group"] = derived
+        elif not isinstance(group, str):
+            raise ValueError(f"MIG resource {gpu['id']!r}: invalid allocation_group {group!r}")
+        cls = properties.setdefault("allocation_class", discovery.MIG_ALLOCATION_CLASS)
+        limit = properties.setdefault("allocation_class_limit", discovery.CUDA_MAX_MIG_DEVICES)
+        if cls != discovery.MIG_ALLOCATION_CLASS:
+            raise ValueError(f"MIG resource {gpu['id']!r}: invalid allocation_class {cls!r}")
+        if (
+            isinstance(limit, bool)
+            or not isinstance(limit, int)
+            or limit != discovery.CUDA_MAX_MIG_DEVICES
+        ):
+            raise ValueError(
+                f"MIG resource {gpu['id']!r}: invalid allocation_class_limit {limit!r}"
+            )
 
 
 def _unsafe_mig_parents(node: Any) -> list[str]:
@@ -213,10 +249,8 @@ def _mig_visible_devices(gpus: list[dict[str, Any]]) -> list[str]:
             continue
         if _is_mig(gpu):
             group = properties.get("allocation_group")
-            if group is None and "parent_uuid" in properties and "gpu_instance_id" in properties:
-                group = discovery.mig_allocation_group(
-                    str(properties["parent_uuid"]), int(properties["gpu_instance_id"])
-                )
+            if group in (None, ""):
+                group = _mig_group_from_metadata(gpu)
             if group is not None:
                 group = str(group)
                 first = seen_groups.setdefault(group, ident)

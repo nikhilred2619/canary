@@ -1420,3 +1420,53 @@ def test_randomized_index_mismatch_never_splits_a_gpu_instance():
         for a, b in _true_co_gi_pairs(gpus):
             assert group[a] == group[b], (trial, [d.profile for d in devices], perm)
     assert checked > 1000  # most mismatches are accepted, so the guard is exercised
+
+
+@pytest.mark.parametrize("invalid", ["x", None, True, -1, 1.5, ""])
+@pytest.mark.parametrize("explicit_group", [False, True])
+def test_malformed_mig_pool_file_fails_during_loading(tmp_path, invalid, explicit_group):
+    from _canary.resource_pool.hooks import fill_pool_from_file
+
+    specs = discover(mock.scenario(mock.single_a100_mig())).gpus
+    broken = specs[0]
+    broken["properties"]["gpu_instance_id"] = invalid
+    if not explicit_group:
+        broken["properties"].pop("allocation_group")
+    path = tmp_path / "resource_pool.json"
+    path.write_text(json.dumps(make_pool(specs).getstate()))
+    data = fill_pool_from_file(cfg(resource_pool_file=str(path)))
+    assert data is not None
+    data.pop("allow_multinode", None)
+    pool = ResourcePool(data)
+    with pytest.raises(ValueError, match=r"MIG resource .*invalid gpu_instance_id") as error:
+        nvidia.canary_resource_pool_update(cfg(), pool)
+    assert broken["id"] in str(error.value)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("parent_uuid", ""),
+        ("allocation_group", []),
+        ("allocation_class", "other"),
+        ("allocation_class_limit", 65),
+        ("allocation_class_limit", True),
+    ],
+)
+def test_malformed_mig_pool_constraints_rejected(field, value):
+    specs = discover(mock.scenario(mock.single_a100_mig())).gpus
+    specs[0]["properties"][field] = value
+    pool = make_pool(specs)
+    with pytest.raises(ValueError, match=f"MIG resource .*invalid {field}"):
+        nvidia.canary_resource_pool_update(cfg(), pool)
+
+
+def test_malformed_mig_runtime_metadata_has_resource_identity():
+    specs = discover(mock.scenario(mock.single_a100_mig())).gpus
+    broken = specs[0]
+    broken["properties"].pop("allocation_group")
+    broken["properties"]["gpu_instance_id"] = "x"
+    job = FakeJob({"gpus": [broken]})
+    with pytest.raises(ValueError, match=r"MIG resource .*invalid gpu_instance_id") as error:
+        nvidia.canary_runteststart(job)
+    assert broken["id"] in str(error.value)

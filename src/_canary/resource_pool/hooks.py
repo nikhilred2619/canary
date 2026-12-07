@@ -273,8 +273,7 @@ def _set_resource_count(pool: "ResourcePool", rtype: str, count: int) -> None:
     specs = _resource_specs(count)
 
     for node in pool.nodes:
-        node.resources[rtype] = copy.deepcopy(specs)
-        node._recompute_slots()
+        node.set_resource(rtype, specs)
 
 
 def _multiply_slots_per_resource(pool: "ResourcePool", rtype: str, count: int) -> None:
@@ -282,10 +281,7 @@ def _multiply_slots_per_resource(pool: "ResourcePool", rtype: str, count: int) -
         if rtype not in node.resources:
             continue
 
-        for instance in node.resources[rtype]:
-            instance["slots"] *= count
-
-        node._recompute_slots()
+        node.multiply_slots_per_resource(rtype, count)
 
 
 def _resource_type_defined(pool: "ResourcePool", rtype: str) -> bool:
