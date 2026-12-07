@@ -372,3 +372,43 @@ def test_resource_group_vars_report_each_groups_slots():
     variables = resource_groups_vars(job)  # ty: ignore[invalid-argument-type]
     assert variables["CTEST_RESOURCE_GROUP_0_GPUS"] == "id:0,slots:2"
     assert variables["CTEST_RESOURCE_GROUP_1_GPUS"] == "id:0,slots:2"
+
+
+@pytest.mark.skipif(which("cmake") is None, reason="cmake not on PATH")
+def test_ctest_tests_run_and_report_as_in_ctest(tmpdir):
+    with working_dir(tmpdir.strpath, create=True):
+        with open("CMakeLists.txt", "w") as fh:
+            fh.write(
+                """\
+cmake_minimum_required(VERSION 3.18)
+project(p NONE)
+enable_testing()
+add_test(NAME ok COMMAND true)
+add_test(NAME no_exe COMMAND /nonexistent/exe)
+add_test(NAME dep_on_undefined COMMAND true)
+set_tests_properties(dep_on_undefined PROPERTIES DEPENDS no_such_test)
+add_test(NAME sub/dir COMMAND true)
+add_test(NAME after_sub COMMAND true)
+set_tests_properties(after_sub PROPERTIES DEPENDS sub/dir)
+add_test(NAME skip_and_pass COMMAND sh -c "echo GOOD; exit 77")
+set_tests_properties(skip_and_pass PROPERTIES SKIP_RETURN_CODE 77 PASS_REGULAR_EXPRESSION GOOD)
+"""
+            )
+        with working_dir("build", create=True):
+            subprocess.run(["cmake", ".."], check=True, capture_output=True)
+        with working_dir("work", create=True):
+            assert CanaryCommand("init")(".").returncode == 0
+            cp = CanaryCommand("run")("../build", check=False)
+            rows = Workspace.load().db.connection.execute(
+                "SELECT spec_name, status_outcome FROM results"
+            )
+            outcomes = dict(rows.fetchall())
+    assert cp.returncode != 0
+    assert outcomes == {
+        "ok": "SUCCESS",
+        "no_exe": "INVALID",
+        "dep_on_undefined": "SUCCESS",
+        "sub_dir": "SUCCESS",
+        "after_sub": "SUCCESS",
+        "skip_and_pass": "SKIPPED",
+    }

@@ -1,6 +1,6 @@
 # Changelog
 
-## 26.12.7: rerunning a results directory, ctest cleanup fixtures
+## 26.12.7: rerunning a results directory, ctest fixtures, tests and resource specs
 
 - **`canary run TestResults/<dir>` reruns the jobs under `<dir>`.**  It reported
   `no jobs to run` for any directory of the results view: only the exact path of a test
@@ -10,6 +10,23 @@
   test failed to collect with `UNIQUE constraint failed: spec_deps.spec_id,
   spec_deps.dep_id`.  As in ctest, a fixture's cleanup tests now run after its setup and
   requiring tests even when those fail.
+- **CTest resource specification files are accepted.**  `--ctest-resource-spec-file`
+  rejected the format ctest itself reads (`version`, and `local` as a list) with
+  `Key 'local' error`; it read only a canary-specific form with `local` as a single object.
+  Both forms are read now.
+- **`CTEST_RESOURCE_GROUP_<n>_<TYPE>` gives the slots allocated to the group.**  It gave the
+  slots the resource had left, so two groups sharing a 4-slot GPU saw `slots:4` and
+  `slots:2` instead of `slots:2` each.
+- **CTest tests run and report as they do in ctest:**
+  - A test whose executable CMake could not find is reported `INVALID`, failing the run;
+    it was silently left out, so the run could pass.
+  - `DEPENDS` on a test that does not exist is ignored with a warning; it stopped the
+    whole run.
+  - A test name containing `/` or `\` no longer stops the run: the test runs with those
+    characters replaced by `_`, and a warning gives both names.
+  - `SKIP_RETURN_CODE` is checked before `PASS_REGULAR_EXPRESSION`, `FAIL_REGULAR_EXPRESSION`
+    and `WILL_FAIL`, so a test that exits with its skip code is skipped; with a pass
+    expression it was reported as passing.
 
 ## 26.12.3: canaryconf.py load errors mark jobs, analysis-study guidance in the skills, faster runs and status
 

@@ -52,19 +52,31 @@ class CTestTestGenerator(AbstractTestGenerator):
         irs: list[canary.JobSpecIR] = []
         realpath = os.path.realpath
 
-        for family, details in tests.items():
+        families = {name: safe_family(name) for name in tests}
+        for name, details in tests.items():
             path = os.path.relpath(details["ctestfile"], self.root)
             if not os.path.exists(os.path.join(self.root, path)):
                 path = os.path.relpath(realpath(details["ctestfile"]), realpath(self.root))
 
+            if depends := details.get("depends"):
+                # ctest ignores DEPENDS entries that name no test, e.g. a test only
+                # defined for some configurations.
+                if missing := [d for d in depends if d not in families]:
+                    logger.warning(
+                        f"ctest test {name!r}: ignoring DEPENDS on undefined test(s) "
+                        f"{', '.join(map(repr, missing))}"
+                    )
+                details["depends"] = [families[d] for d in depends if d in families]
+
             ir = create_ir(
                 file_root=self.root,
                 file_path=path,
-                family=family,
+                family=families[name],
                 ctestfile=details.pop("ctestfile"),
                 command=details.pop("command"),
                 **details,
             )
+            ir.attributes["ctest_name"] = name
             irs.append(ir)
 
         resolved = self.resolve_inter_dependencies(irs)
@@ -149,12 +161,20 @@ class CTestTestGenerator(AbstractTestGenerator):
         return resolved
 
 
+def safe_family(name: str) -> str:
+    """*name* usable as a canary test name: ctest allows '/' and '\\', which canary uses for paths."""
+    family = name.replace("/", "_").replace("\\", "_")
+    if family != name:
+        logger.warning(f"ctest test {name!r} is named {family!r} in canary")
+    return family
+
+
 def create_ir(
     *,
     file_root: str,
     file_path: str,
     family: str,
-    command: list[str],
+    command: list[str] | None,
     ctestfile: str,
     attached_files: list[str] | None = None,
     attached_files_on_fail: list[str] | None = None,
@@ -206,13 +226,17 @@ def create_ir(
     sh = canary.filesystem.which("sh", required=True)
     exec_dir = attributes["binary_dir"] if working_directory is None else working_directory
     exec_dir = os.path.abspath(exec_dir)
-    kwargs["command"] = [sh, "-c", f"cd {shlex.quote(exec_dir)} && exec {shlex.join(command)}"]
+    if command is None:
+        message = shlex.quote(f"Unable to find executable for ctest test {family!r}")
+        kwargs["command"] = [sh, "-c", f"echo {message} >&2; exit 1"]
+    else:
+        kwargs["command"] = [sh, "-c", f"cd {shlex.quote(exec_dir)} && exec {shlex.join(command)}"]
     attributes["ctest_command"] = command
     attributes["ctest_exec_dir"] = exec_dir
 
     if processors is not None:
         kwargs.setdefault("parameters", {})["cpus"] = processors
-    elif np := parse_np(command):
+    elif command and (np := parse_np(command)):
         kwargs.setdefault("parameters", {})["cpus"] = np
     else:
         kwargs.setdefault("meta_parameters", {})["cpus"] = 1
@@ -426,6 +450,16 @@ def finish_ctest(job: "canary.Job") -> None:
     elif job.status.is_timeout():
         return
 
+    if job.spec.attributes.get("ctest_command") is None:
+        job.set_status(outcome="INVALID", reason="CMake could not find the test's executable")
+        return
+
+    # ctest checks the skip code before any regular expression or WILL_FAIL.
+    skip_return_code = job.spec.attributes.get("skip_return_code")
+    if skip_return_code is not None and job.status.has_code(skip_return_code):
+        job.status = Status.SKIPPED(f"Return code={skip_return_code!r}")
+        return
+
     if pass_regular_expression := job.spec.attributes.get("pass_regular_expression"):
         for regex in pass_regular_expression:
             if re.search(regex, output, re.MULTILINE):
@@ -436,10 +470,6 @@ def finish_ctest(job: "canary.Job") -> None:
             job.status = Status.FAILED(
                 reason=f"Regular expressions {regex} not found in {job.stdout}"
             )
-
-    if skip_return_code := job.spec.attributes.get("skip_return_code"):
-        if job.status.has_code(skip_return_code):
-            job.status = Status.SKIPPED(f"Return code={skip_return_code!r}")
 
     if skip_regular_expression := job.attributes.get("skip_regular_expression"):
         for regex in skip_regular_expression:
@@ -564,12 +594,16 @@ def load(file: str) -> dict[str, Any]:
         nodes = payload["backtraceGraph"]["nodes"]
         files = payload["backtraceGraph"]["files"]
         for test in payload["tests"]:
-            if "command" not in test:
-                # this test does not define a command
-                continue
             t = tests.setdefault(test["name"], {})
             t["properties"] = test["properties"]
-            t["command"] = test["command"]
+            # CMake leaves the command out when it could not find the executable at
+            # configure time; ctest reports such a test as "Not Run".
+            t["command"] = test.get("command")
+            if t["command"] is None:
+                logger.warning(
+                    f"ctest test {test['name']!r} has no command: CMake could not find its "
+                    "executable.  It is reported as INVALID, as ctest reports it Not Run"
+                )
             t["file"] = os.path.abspath(file)
 
             # Determine where this test is defined
