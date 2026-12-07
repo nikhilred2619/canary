@@ -9,6 +9,10 @@
 - **A job runs after a blocked dependency when it accepts any result.**  A job depending
   on another with `result="*"` (or `when="always"`) was itself reported `BLOCKED`, "Job
   could not be scheduled", when that dependency was blocked by a failure further up.
+- **CTest `DEPENDS` only orders tests, as in ctest.**  A test whose `DEPENDS` test failed
+  was reported `BLOCKED`; it now runs after it.  Fixtures are unchanged: a test whose
+  `FIXTURES_SETUP` test failed is still not run, and `FIXTURES_CLEANUP` tests now also run
+  when the setup test fails.
 - **CTest projects with cleanup fixtures run.**  Any project with a `FIXTURES_CLEANUP`
   test failed to collect with `UNIQUE constraint failed: spec_deps.spec_id,
   spec_deps.dep_id`.  As in ctest, a fixture's cleanup tests now run after its setup and

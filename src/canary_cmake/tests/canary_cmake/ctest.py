@@ -259,16 +259,24 @@ set_tests_properties(dbOnly dbWithFoo createDB setupUsers cleanupDB PROPERTIES R
 
 
 @pytest.mark.skipif(which("cmake") is None, reason="cmake not on PATH")
-def test_fixture_cleanup_runs_after_a_failing_requirer(tmpdir):
+@pytest.mark.parametrize(
+    "setup,use,expected",
+    [
+        ("true", "false", {"fx_setup": "PASS", "fx_use": "FAIL", "fx_clean": "PASS"}),
+        ("false", "true", {"fx_setup": "FAIL", "fx_use": "NOTRUN", "fx_clean": "PASS"}),
+    ],
+    ids=["requirer-fails", "setup-fails"],
+)
+def test_fixture_cleanup_runs_whatever_its_upstreams_do(tmpdir, setup, use, expected):
     with working_dir(tmpdir.strpath, create=True):
         with open("CMakeLists.txt", "w") as fh:
             fh.write(
-                """\
+                f"""\
 cmake_minimum_required(VERSION 3.18)
 project(fx NONE)
 enable_testing()
-add_test(NAME fx_setup COMMAND true)
-add_test(NAME fx_use COMMAND false)
+add_test(NAME fx_setup COMMAND {setup})
+add_test(NAME fx_use COMMAND {use})
 add_test(NAME fx_clean COMMAND true)
 set_tests_properties(fx_setup PROPERTIES FIXTURES_SETUP F)
 set_tests_properties(fx_use PROPERTIES FIXTURES_REQUIRED F)
@@ -285,7 +293,7 @@ set_tests_properties(fx_clean PROPERTIES FIXTURES_CLEANUP F)
                 "SELECT spec_name, status_category FROM results"
             )
             outcomes = dict(rows.fetchall())
-        assert outcomes == {"fx_setup": "PASS", "fx_use": "FAIL", "fx_clean": "PASS"}
+        assert outcomes == expected
 
 
 class Hook:
@@ -392,6 +400,9 @@ add_test(NAME after_sub COMMAND true)
 set_tests_properties(after_sub PROPERTIES DEPENDS sub/dir)
 add_test(NAME skip_and_pass COMMAND sh -c "echo GOOD; exit 77")
 set_tests_properties(skip_and_pass PROPERTIES SKIP_RETURN_CODE 77 PASS_REGULAR_EXPRESSION GOOD)
+add_test(NAME fails COMMAND false)
+add_test(NAME after_fails COMMAND true)
+set_tests_properties(after_fails PROPERTIES DEPENDS fails)
 """
             )
         with working_dir("build", create=True):
@@ -411,4 +422,6 @@ set_tests_properties(skip_and_pass PROPERTIES SKIP_RETURN_CODE 77 PASS_REGULAR_E
         "sub_dir": "SUCCESS",
         "after_sub": "SUCCESS",
         "skip_and_pass": "SKIPPED",
+        "fails": "FAILED",
+        "after_fails": "SUCCESS",
     }
