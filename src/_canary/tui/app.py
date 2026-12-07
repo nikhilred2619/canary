@@ -404,58 +404,104 @@ class ExplorerModel:
         return render_frame(self.state, self.summary(), self.counts(), self.progress.snapshot())
 
 
-def _read_keys(stop: threading.Event, out: "queue.Queue[str]") -> None:
-    """Read single key presses from a raw-mode TTY onto *out* until *stop* is set.
+def _read_keys(stop: threading.Event, out: "queue.Queue[str]", fd: int | None = None) -> None:
+    """Read key presses from the raw-mode TTY *fd* (stdin) onto *out* until *stop* is set.
 
-    Arrow keys and Page keys arrive as escape sequences and are normalised to
-    the logical names :meth:`ExplorerState.handle_key` understands.
+    Bytes are read from the descriptor itself, not through ``sys.stdin``: its buffer
+    would take a whole escape sequence (or a paste) in one read, leaving bytes that
+    ``select`` on the descriptor never reports.  A lone ESC is the escape key only
+    once :data:`_ESCAPE_WAIT` passes with nothing after it.
     """
+    import codecs
+    import select
     import termios
     import tty
 
-    fd = sys.stdin.fileno()
+    fd = sys.stdin.fileno() if fd is None else fd
     old = termios.tcgetattr(fd)
+    decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+    pending = ""
     try:
         tty.setcbreak(fd)
         while not stop.is_set():
-            import select as _select
-
-            r, _, _ = _select.select([sys.stdin], [], [], 0.2)
-            if not r:
+            r, _, _ = select.select([fd], [], [], _ESCAPE_WAIT if pending else 0.2)
+            if r:
+                data = os.read(fd, 1024)
+                if not data:
+                    break
+                pending += decoder.decode(data)
+            elif pending:
+                if pending == "\x1b":
+                    out.put("escape")
+                pending = ""  # an unfinished sequence is dropped
                 continue
-            ch = sys.stdin.read(1)
-            if ch == "\x1b":  # escape or an escape sequence
-                seq = _read_escape_sequence()
-                out.put(seq)
-            elif ch in ("\x7f", "\b"):  # DEL / BS -> logical backspace
-                out.put("backspace")
             else:
-                out.put(ch)
+                continue
+            keys, pending = _split_keys(pending)
+            for key in keys:
+                out.put(key)
     finally:
         termios.tcsetattr(fd, termios.TCSADRAIN, old)
 
 
-def _read_escape_sequence() -> str:
-    """Resolve a pending ANSI escape sequence to a logical key name."""
-    import select as _select
+#: Seconds to wait after ESC for the rest of an escape sequence.
+_ESCAPE_WAIT = 0.05
 
-    r, _, _ = _select.select([sys.stdin], [], [], 0.05)
-    if not r:
-        return "escape"
-    b1 = sys.stdin.read(1)
-    if b1 != "[":
-        return "escape"
-    b2 = sys.stdin.read(1)
-    return {
-        "A": "up",
-        "B": "down",
-        "C": "right",
-        "D": "left",
-        "H": "home",
-        "F": "end",
-        "5": "pageup",
-        "6": "pagedown",
-    }.get(b2, "escape")
+_CSI_KEYS = {"A": "up", "B": "down", "C": "right", "D": "left", "H": "home", "F": "end"}
+
+_TILDE_KEYS = {
+    "1": "home",
+    "2": "insert",
+    "3": "delete",
+    "4": "end",
+    "5": "pageup",
+    "6": "pagedown",
+    "7": "home",
+    "8": "end",
+}
+
+
+def _split_keys(text: str) -> tuple[list[str], str]:
+    """The keys typed in *text*, and the unfinished escape sequence at its end.
+
+    ``ESC [ params final`` (CSI) and ``ESC O final`` (SS3) sequences become the names
+    :meth:`ExplorerState.handle_key` understands; one it does not know (a function
+    key, say) is dropped, never read as escape followed by its characters.
+    """
+    keys: list[str] = []
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if ch != "\x1b":
+            keys.append("backspace" if ch in ("\x7f", "\b") else ch)
+            i += 1
+            continue
+        if i + 1 == len(text):
+            return keys, text[i:]
+        kind = text[i + 1]
+        if kind == "[":
+            j = i + 2
+            while j < len(text) and not "@" <= text[j] <= "~":
+                j += 1
+            if j == len(text):
+                return keys, text[i:]
+            params, final = text[i + 2 : j], text[j]
+            if final == "~":
+                key = _TILDE_KEYS.get(params.split(";")[0])
+            else:
+                key = _CSI_KEYS.get(final)
+            i = j + 1
+        elif kind == "O":
+            if i + 2 == len(text):
+                return keys, text[i:]
+            key = _CSI_KEYS.get(text[i + 2])
+            i += 3
+        else:
+            key = "escape"
+            i += 1
+        if key is not None:
+            keys.append(key)
+    return keys, ""
 
 
 def run(

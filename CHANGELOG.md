@@ -17,6 +17,10 @@
   `Stack overflow ... while decoding a JSON array`.  It is now answered `400 invalid JSON`.
   A file whose acceptance fails for any other unexpected reason is moved to `rejected/`,
   with the error as its reason.
+- **`canary tui` reads arrow, Page, Home/End and Delete keys.**  They were read as Escape
+  followed by stray characters, so Down quit the TUI (or cancelled a run in flight) and
+  PageUp/PageDown closed the log.  Characters typed or pasted together arrive together;
+  only the first used to, the rest waiting for another key.
 - **Opening a job's log no longer exits `canary tui`.**  Enter on a job that was loaded
   but has not run (`NOTRUN`) exited with `no matching test job found`, and on a job whose
   output is not valid UTF-8 with `UnicodeDecodeError`.  The first now opens an empty log,
