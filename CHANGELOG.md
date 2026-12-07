@@ -1,11 +1,15 @@
 # Changelog
 
-## 26.12.7: rerunning a results directory
+## 26.12.7: rerunning a results directory, ctest cleanup fixtures
 
 - **`canary run TestResults/<dir>` reruns the jobs under `<dir>`.**  It reported
   `no jobs to run` for any directory of the results view: only the exact path of a test
   file selected anything.  `canary rebaseline` and `canary runhook` given a results
   directory, and reruns by view path, were affected the same way.
+- **CTest projects with cleanup fixtures run.**  Any project with a `FIXTURES_CLEANUP`
+  test failed to collect with `UNIQUE constraint failed: spec_deps.spec_id,
+  spec_deps.dep_id`.  As in ctest, a fixture's cleanup tests now run after its setup and
+  requiring tests even when those fail.
 
 ## 26.12.3: canaryconf.py load errors mark jobs, analysis-study guidance in the skills, faster runs and status
 

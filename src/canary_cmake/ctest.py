@@ -119,18 +119,28 @@ class CTestTestGenerator(AbstractTestGenerator):
             for fixture_name in spec.attributes["fixtures"]["cleanup"]:
                 cleanup_fixtures.setdefault(fixture_name, []).append(spec)
 
+        required_by: dict[str, list[canary.JobSpec]] = {}
         for spec in specs:
             for fixture_name in spec.attributes["fixtures"]["required"]:
-                if fixture_name in setup_fixtures:
-                    for fixture in setup_fixtures[fixture_name]:
-                        if fixture not in [_.spec for _ in spec.dependencies]:
-                            dep = SpecDependency(spec=fixture, when="on_success")
-                            spec.dependencies.append(dep)
-                if fixture_name in cleanup_fixtures:
-                    for fixture in cleanup_fixtures[fixture_name]:
-                        if spec not in [_.spec for _ in spec.dependencies]:
-                            dep = SpecDependency(spec=spec, when="on_success")
-                            fixture.dependencies.append(dep)
+                required_by.setdefault(fixture_name, []).append(spec)
+                for fixture in setup_fixtures.get(fixture_name, []):
+                    if fixture not in [_.spec for _ in spec.dependencies]:
+                        spec.dependencies.append(SpecDependency(spec=fixture, when="on_success"))
+
+        # ctest runs a fixture's cleanup tests after its setup and requiring tests, whether
+        # or not those pass.  Its JSON usually lists them in the cleanup test's DEPENDS
+        # already, so relax such an edge rather than adding a second one.
+        for fixture_name, cleanups in cleanup_fixtures.items():
+            upstream = setup_fixtures.get(fixture_name, []) + required_by.get(fixture_name, [])
+            for cleanup in cleanups:
+                for spec in upstream:
+                    if spec is cleanup:
+                        continue
+                    edge = next((d for d in cleanup.dependencies if d.spec == spec), None)
+                    if edge is None:
+                        cleanup.dependencies.append(SpecDependency(spec=spec, when="always"))
+                    else:
+                        edge.when = "always"
 
     def resolve_inter_dependencies(self, irs: list["canary.JobSpecIR"]) -> list["canary.JobSpec"]:
         from _canary.generation.generate import resolve

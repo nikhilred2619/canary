@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: MIT
 
 import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -11,12 +12,14 @@ import canary
 from _canary.core.execspace import ExecutionSpace
 from _canary.core.job import Job
 from _canary.resource_pool import ResourcePool
+from _canary.testing import CanaryCommand
 from _canary.util.executable import Executable
 from _canary.util.filesystem import mkdirp
 from _canary.util.filesystem import set_executable
 from _canary.util.filesystem import touchp
 from _canary.util.filesystem import which
 from _canary.util.filesystem import working_dir
+from _canary.workspace.workspace import Workspace
 from canary_cmake.ctest import CTestTestGenerator
 from canary_cmake.ctest import setup_ctest
 
@@ -246,6 +249,43 @@ set_tests_properties(dbOnly dbWithFoo createDB setupUsers cleanupDB PROPERTIES R
             setup_users.id,
         }
         assert set([_.spec.id for _ in cleanup_foo.dependencies]) == {foo_only.id, db_with_foo.id}
+
+        for spec in specs:
+            ids = [_.spec.id for _ in spec.dependencies]
+            assert len(ids) == len(set(ids)), f"{spec.name} has duplicate dependencies"
+        for cleanup in (tests_done, cleanup_db, cleanup_foo):
+            assert {_.when for _ in cleanup.dependencies} == {"always"}, cleanup.name
+        assert {_.when for _ in db_only.dependencies} == {"on_success"}
+
+
+@pytest.mark.skipif(which("cmake") is None, reason="cmake not on PATH")
+def test_fixture_cleanup_runs_after_a_failing_requirer(tmpdir):
+    with working_dir(tmpdir.strpath, create=True):
+        with open("CMakeLists.txt", "w") as fh:
+            fh.write(
+                """\
+cmake_minimum_required(VERSION 3.18)
+project(fx NONE)
+enable_testing()
+add_test(NAME fx_setup COMMAND true)
+add_test(NAME fx_use COMMAND false)
+add_test(NAME fx_clean COMMAND true)
+set_tests_properties(fx_setup PROPERTIES FIXTURES_SETUP F)
+set_tests_properties(fx_use PROPERTIES FIXTURES_REQUIRED F)
+set_tests_properties(fx_clean PROPERTIES FIXTURES_CLEANUP F)
+"""
+            )
+        with working_dir("build", create=True):
+            subprocess.run(["cmake", ".."], check=True, capture_output=True)
+        with working_dir("work", create=True):
+            assert CanaryCommand("init")(".").returncode == 0
+            cp = CanaryCommand("run")("../build", check=False)
+            assert cp.returncode != 0
+            rows = Workspace.load().db.connection.execute(
+                "SELECT spec_name, status_category FROM results"
+            )
+            outcomes = dict(rows.fetchall())
+        assert outcomes == {"fx_setup": "PASS", "fx_use": "FAIL", "fx_clean": "PASS"}
 
 
 class Hook:
