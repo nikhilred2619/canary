@@ -1715,9 +1715,9 @@ def timeout(arg: str | float | int, *, when: WhenType | None = None) -> None:
     The timeout for a test is determined based on the following rules:
 
     * if the test has an explicit timeout set by ``canary_pyt.directives.timeout``, use it;
-    * if the test has a keyword that appears in the ``test:timeout:`` configuration section,
+    * if the test has a keyword that appears in the ``timeout`` configuration section,
       use it;
-    * otherwise, use a the default timeout.
+    * otherwise, use the default timeout.
 
     """
 
