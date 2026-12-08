@@ -6,6 +6,8 @@ import argparse
 import importlib.util
 import os
 import sys
+from collections.abc import Callable
+from collections.abc import Mapping
 from pathlib import Path
 from string import Template
 from typing import IO
@@ -110,8 +112,9 @@ class Config:
         #: The file this configuration was saved to or loaded from: a session's or a batch's
         #: ``config.json``, which the jobs it runs load.
         self.file: str | None = None
-        #: Environment variable -> the configuration path it sets (``add_section(env=...)``).
-        self.section_env: dict[str, str] = {}
+        #: Environment variable -> the configuration path it sets and the function that
+        #: converts its value (``add_section(env=...)``).
+        self.section_env: dict[str, tuple[str, Callable[[str], Any] | None]] = {}
         self._loaded = False
         if loadini:
             self.load()
@@ -136,9 +139,8 @@ class Config:
         for plugin in bootstrap.get("plugins", []):
             self._consider_persisted_plugin(plugin, base=base, source="merged configuration")
         self.pluginmanager.hook.canary_addconfig(config=self)
-        for var, path in self.section_env.items():
-            if var in os.environ:
-                data = merge_config(data, _nested(path, os.environ[var]))
+        for path, value in self._section_env_values(self.section_env).items():
+            data = merge_config(data, _nested(path, value))
         self.resource_manager.clear()
         self.data = validate_config(data, source="the merged configuration")
         self._loaded = True
@@ -330,18 +332,42 @@ class Config:
             return default
         return parent.pop(parts[-1])
 
-    def add_section(self, name: str, schema: Schema, env: dict[str, str] | None = None) -> None:
+    def add_section(
+        self,
+        name: str,
+        schema: Schema,
+        env: Mapping[str, str | tuple[str, Callable[[str], Any]]] | None = None,
+    ) -> None:
         """Add the configuration section *name*, validated by *schema*.
 
         *env* maps environment variables to the configuration paths they set, above the
-        configuration files and below ``-c`` and the command line.  A process that loads
-        its configuration from a snapshot (a batch, a job) does not read them.
+        configuration files and below ``-c`` and the command line.  A path may be given
+        as ``(path, convert)``, where ``convert`` turns the variable's value into the
+        setting's.  Of two variables that set the same path, the later in *env* wins.  A
+        process that loads its configuration from a snapshot (a batch, a job) does not
+        read them.
         """
         config_schema._schema.update({Optional(name): schema})
-        for var, path in (env or {}).items():
-            self.section_env[var] = path
-            if self._loaded and var in os.environ and self.get(path) is None:
-                self.set(path, os.environ[var])
+        added: dict[str, tuple[str, Callable[[str], Any] | None]] = {}
+        for var, target in (env or {}).items():
+            added[var] = (target, None) if isinstance(target, str) else target
+        self.section_env.update(added)
+        if self._loaded:
+            for path, value in self._section_env_values(added).items():
+                if self.get(path) is None:
+                    self.set(path, value)
+
+    @staticmethod
+    def _section_env_values(
+        section_env: dict[str, tuple[str, Callable[[str], Any] | None]],
+    ) -> dict[str, Any]:
+        """The settings the variables of *section_env* that are set give, by path."""
+        values: dict[str, Any] = {}
+        for var, (path, convert) in section_env.items():
+            if var in os.environ:
+                raw = os.environ[var]
+                values[path] = convert(raw) if convert is not None else raw
+        return values
 
     def set(self, path: str, value: Any, *, replace: bool = False) -> None:
         parts = process_config_path(path)

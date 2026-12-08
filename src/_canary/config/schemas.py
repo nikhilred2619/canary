@@ -191,24 +191,10 @@ class EnvarSchema(Schema):
                 elif name.endswith("_polling_frequency"):
                     leaf, _, root = name.partition("_")
                     validated.setdefault(root, {})[leaf] = val
-                elif name in ("history_mode", "disable_history"):
-                    pass  # below: CANARY_HISTORY_MODE wins over CANARY_DISABLE_HISTORY
                 else:
                     validated[name] = val
-            if "CANARY_HISTORY_MODE" in data:
-                validated["history"] = {"mode": data["CANARY_HISTORY_MODE"]}
-            elif "CANARY_DISABLE_HISTORY" in data:
-                validated["history"] = {"mode": "none" if data["CANARY_DISABLE_HISTORY"] else "rw"}
             return validated
         return data
-
-
-def _history_mode(raw: str) -> str:
-    """``CANARY_HISTORY_MODE``: an invalid value warns and reads and writes the history."""
-    if raw in ("none", "r", "w", "rw"):
-        return raw
-    logger.warning(f"Invalid history mode: {raw}")
-    return "rw"
 
 
 environment_variable_schema = EnvarSchema(
@@ -218,8 +204,6 @@ environment_variable_schema = EnvarSchema(
         Optional("CANARY_PLUGINS"): Use(lambda x: [_.strip() for _ in x.split(",") if _.strip()]),
         Optional(Regex(r"^CANARY_TIMEOUT_\w+$")): Use(time_in_seconds),
         Optional("CANARY_TESTCASE_POLLING_FREQUENCY"): Use(time_in_seconds),
-        Optional("CANARY_HISTORY_MODE"): Use(_history_mode),
-        Optional("CANARY_DISABLE_HISTORY"): Use(boolean),
     },
     ignore_extra_keys=True,
 )

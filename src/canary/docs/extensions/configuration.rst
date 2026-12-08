@@ -58,6 +58,17 @@ number):
    MY_SCHEMA = {"enabled": bool, "threshold": Use(float)}
    config.add_section(name="my_plugin", schema=MY_SCHEMA, env={"MY_THRESHOLD": "my_plugin:threshold"})
 
+To convert the variable's text first, map it to ``(path, convert)``.  Of two variables
+that set the same path, the later in ``env`` wins:
+
+.. code-block:: python
+
+   env = {
+       "MY_DISABLE": ("my_plugin:enabled", lambda raw: raw.lower() not in ("1", "true")),
+       "MY_ENABLE": ("my_plugin:enabled", lambda raw: raw.lower() in ("1", "true")),
+   }
+   config.add_section(name="my_plugin", schema=MY_SCHEMA, env=env)
+
 **canary_configure**: Validate and apply configuration after option parsing
 
 ``canary_configure`` fires after command-line arguments have been parsed.

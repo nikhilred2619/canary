@@ -104,3 +104,20 @@ def test_a_section_environment_variable_sits_above_files_and_below_dash_c(tmp_pa
     with config.override():  # a process loading the snapshot does not read the variable
         config._config._apply_snapshot(read_snapshot_file(tmp_path / "config.json"))  # ty: ignore[unresolved-attribute]
         assert config.get("exec_prefix") == "/from/c"
+
+
+def test_a_section_environment_variable_can_convert_its_value(monkeypatch):
+    from schema import Optional
+    from schema import Schema
+
+    monkeypatch.setenv("CANARY_TEST_LEVEL", "3")
+    monkeypatch.setenv("CANARY_TEST_LOUD", "1")
+    with config.override() as cfg:
+        env = {
+            "CANARY_TEST_LOUD": ("test_section:level", lambda raw: 10 * int(raw)),
+            "CANARY_TEST_LEVEL": ("test_section:level", int),
+        }
+        cfg.add_section("test_section", Schema({Optional("level"): int}), env=env)
+        assert cfg.get("test_section:level") == 3  # the later variable wins
+        cfg.load()
+        assert cfg.get("test_section:level") == 3

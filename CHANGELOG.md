@@ -25,6 +25,10 @@ Other changes:
   a warning: a run that names no tests runs every test.
 - **`CANARY_TIMEOUT_<KEY>` sets `timeout:<key>`.**  Before, these environment variables
   had no effect.
+- **`config.add_section(env=...)` can convert a variable's value:** map the variable to
+  `(path, convert)`.  The history section registers `CANARY_HISTORY_MODE` and
+  `CANARY_DISABLE_HISTORY` this way, in place of a special case in core's
+  environment-variable schema; they behave as before.
 - **`-r`, `--enable-hyperthreads` and `--oversubscribe` apply only to the invocation that
   gives them.**  Processes that get the session's configuration (workers, batches, jobs)
   no longer apply `-r` and `--oversubscribe` a second time.  A saved pool keeps

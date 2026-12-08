@@ -305,11 +305,14 @@ def test_history_mode_is_the_history_mode_setting(monkeypatch: pytest.MonkeyPatc
 def test_history_environment_variables_set_history_mode(
     monkeypatch: pytest.MonkeyPatch, variables: dict[str, str], expected: str
 ) -> None:
+    from _canary import config
     from _canary.config.config import get_env_scope
 
     for name, value in variables.items():
         monkeypatch.setenv(name, value)
-    assert get_env_scope()["history"] == {"mode": expected}
+    assert "history" not in get_env_scope()  # the history section maps them, not core
+    with config.override() as cfg:
+        assert cfg.get("history:mode") == expected
 
 
 def test_history_mode_option_sets_the_setting() -> None:
