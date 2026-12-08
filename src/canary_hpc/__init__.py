@@ -13,6 +13,7 @@ from typing import Any
 import canary
 from _canary.cli.run import Run
 from _canary.plugins.user_execspace import add_exec_prefix_option
+from _canary.resource_pool.oversubscribe import add_oversubscribe_option
 from _canary.util.rich import bold
 
 from .argparsing import CANARY_HPC_ALLOW_HYPERTHREADING_ENV
@@ -116,6 +117,7 @@ def canary_addoption(parser: "canary.Parser") -> None:
     # plugins are not inherited; offer the execution prefix explicitly.  The
     # conductor forwards it to ``canary hpc exec``, where the jobs execute.
     add_exec_prefix_option(parser, command=["hpc::run", "hpc::exec"])
+    add_oversubscribe_option(parser, command="hpc::run")
     # Supplement (do not replace) the base `canary run --timeout` help with the HPC
     # queue type.  `-b queue_timeout=T` remains accepted for backward compatibility
     # but is intentionally NOT advertised as its own option; point users at --timeout.
@@ -304,28 +306,19 @@ Slurm timeout types:\n\n
         return
 
 
-@canary.hookimpl(tryfirst=True)
+@canary.hookimpl
 def canary_resource_pool_fill(config: canary.Config) -> dict[str, Any] | None:
+    """The backend's pool.
+
+    Not ``tryfirst``: a pool another source fills first (``-r``, a configured pool) is
+    not the backend's, and ``canary hpc run`` refuses it (:class:`CanaryHPCConductor`).
+    """
     if config.getoption("hpc_cmd") == "exec":
         return None  # the batch's pool is in its configuration
     backend = config.getoption("hpc_backend")
     if backend is None:
         return None
-    _reject_canary_resource_overrides(config, backend)
     return fill_hpc_resource_pool(backend)
-
-
-def _reject_canary_resource_overrides(config: canary.Config, backend: str) -> None:
-    from _canary.resource_pool.modifiers import overrides
-
-    if forbidden := overrides():
-        opts = ", ".join(forbidden)
-        raise ValueError(
-            "Canary HPC mode requires the selected hpc_connect backend to define "
-            f"the test resource pool. Resource-pool overrides are not allowed with "
-            f"HPC backend {backend!r}: {opts}. "
-            "Configure CPUs, GPUs, nodes, and other resources in the hpc_connect backend instead."
-        )
 
 
 def fill_hpc_resource_pool(b: str) -> dict[str, Any]:

@@ -55,8 +55,6 @@ LOCAL_CONFIG_FILENAME = "config.json"
 LEGACY_LOCAL_CONFIG_FILENAME = "config.yaml"
 CONFIG_ENV_FILENAME = "CANARYCFGFILE"
 CONFIG_ENV_CFG64 = "CANARYCFG64"
-#: The ``resource_pool:additional_properties`` key of the modifiers not yet applied to a pool.
-PENDING_MODIFIERS = "modifiers"
 ConfigScopes = Literal["site", "global", "local"]
 
 logger = logging.get_logger(__name__)
@@ -510,16 +508,11 @@ def merge_config(dest: dict[str, Any], source: dict[str, Any]) -> dict[str, Any]
     """``merge`` *source* into *dest*, except that a resource pool replaces the one below it.
 
     ``merge`` joins lists, and two sources' nodes are not one pool: when *source* defines
-    ``resource_pool:nodes``, the pool in *dest* is dropped and only its pending modifiers
-    are kept, to apply to the new pool.
+    ``resource_pool:nodes``, the pool in *dest* is dropped.
     """
     upper = source.get("resource_pool")
-    lower = dest.get("resource_pool")
-    if isinstance(upper, dict) and "nodes" in upper and isinstance(lower, dict):
-        pending = (lower.get("additional_properties") or {}).get(PENDING_MODIFIERS)
-        dest["resource_pool"] = (
-            {"additional_properties": {PENDING_MODIFIERS: pending}} if pending else {}
-        )
+    if isinstance(upper, dict) and "nodes" in upper:
+        dest.pop("resource_pool", None)
     return merge(dest, source)
 
 

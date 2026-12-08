@@ -57,8 +57,8 @@ class CanaryCommand:
 
         Keyword Args:
             env: Environment dict to use (defaults to a copy of ``os.environ``).
-            cpus: Override the ``resource_pool:cpus`` config value.
-            gpus: Override the ``resource_pool:gpus`` config value.
+            cpus: Request the pool's CPUs (``-r cpus=N``).
+            gpus: Request the pool's GPUs (``-r gpus=N``).
             debug: If ``True``, pass ``-d`` to the canary invocation.
 
         Returns:
@@ -91,9 +91,9 @@ class CanaryCommand:
         if kwargs.pop("debug", False):
             cmd.append("-d")
         if cpus > 0:
-            cmd.extend(["-c", f"resource_pool:cpus:{cpus}"])
+            cmd.extend(["-r", f"cpus={cpus}"])
         if gpus > 0:
-            cmd.extend(["-c", f"resource_pool:gpus:{gpus}"])
+            cmd.extend(["-r", f"gpus={gpus}"])
         cmd.extend(self.default_args)
         cmd.append(self.command_name)
         cmd.extend(args)

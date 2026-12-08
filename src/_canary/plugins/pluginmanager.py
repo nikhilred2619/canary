@@ -75,6 +75,7 @@ class CanaryPluginManager(pluggy.PluginManager):
         from ..generation import generate
         from ..history import hooks as history_hooks
         from ..resource_pool import hooks as rp_hooks
+        from ..resource_pool import oversubscribe
         from . import hooks
         from . import selection
         from . import user_execspace
@@ -88,6 +89,7 @@ class CanaryPluginManager(pluggy.PluginManager):
         self.register(launcher, "builtin.launcher")
         self.register(runtest, "builtin.runtest")
         self.register(rp_hooks, "builtin.resource_pool")
+        self.register(oversubscribe, "builtin.oversubscribe")
         self.register(history_hooks, "builtin.history")
         self.register(selection, "builtin.select")
         self.register(user_execspace, "builtin.user_execspace")

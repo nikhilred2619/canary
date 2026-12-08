@@ -3,11 +3,9 @@
 # SPDX-License-Identifier: MIT
 
 import argparse
-import copy
 import io
 import os
 import re
-from collections import Counter
 from typing import TYPE_CHECKING
 from typing import Any
 
@@ -24,7 +22,6 @@ if TYPE_CHECKING:
     from ..config import Config as CanaryConfig
     from ..config.argparsing import Parser
     from ..core.job import Job
-    from .rpool import ResourcePool
 
 
 logger = logging.get_logger(__name__)
@@ -41,44 +38,52 @@ def canary_addconfig(config: "CanaryConfig") -> None:
 def canary_addoption(parser: "Parser") -> None:
     parser.add_argument(
         "-r",
+        "--resource-pool",
         type=resource_t,
         action=update_action,
         dest="resource_pool_mods",
-        config=modifiers.KEY,
         metavar="TYPE=N",
         group="resource control",
-        help=f"N instances of resource TYPE are available [default: cpus={cpu_count(logical=False)}]",
+        help="Run on one local node with N instances of resource TYPE; nodes=N for N such "
+        "nodes, slots_per_TYPE=N for N slots on each instance of TYPE, or file=PATH to "
+        "read the pool from a JSON or YAML file "
+        f"[default: cpus={cpu_count(logical=False)}]",
     )
     parser.add_argument(
         "--resource-pool-file",
-        dest="resource_pool_file",
+        dest="resource_pool_mods",
         type=pool_file_t,
-        config="resource_pool",
+        action=update_action,
         metavar="FILE",
         group="resource control",
-        help="Read resource pool from this JSON or YAML file",
-    )
-    parser.add_argument(
-        "--oversubscribe",
-        config=f"{modifiers.KEY}:oversubscribe",
-        action=update_action,
-        type=resource_t,
-        metavar="TYPE=N",
-        command=("run", "config"),
-        group="resource control",
-        help="Apply the multiplier N to the number of slots available "
-        "per resource instance of type TYPE",
+        help="Read resource pool from this JSON or YAML file (the same as -r file=FILE)",
     )
     parser.add_argument(
         "--enable-hyperthreads",
         action="store_true",
         default=False,
         dest="resource_pool_enable_hyperthreads",
-        config=f"{modifiers.KEY}:enable_hyperthreads",
         group="resource control",
         help="Include hyperthreads in resource detection [default: %(default)s]",
     )
     parser.add_argument("--gpu-backend", type=_deprecated_gpu_backend, help=argparse.SUPPRESS)
+
+
+@hookimpl
+def canary_cmdline_modifyargs(parser: "Parser", args: argparse.Namespace) -> None:
+    """Treat ``-c resource_pool:TYPE:N``, the older spelling of ``-r TYPE=N``, as ``-r``.
+
+    An ``-r`` option wins over it.
+    """
+    section = (getattr(args, "config_mods", None) or {}).get("resource_pool")
+    if not isinstance(section, dict):
+        return
+    requests = {k: section.pop(k) for k in list(section) if k not in modifiers.POOL_KEYS}
+    if not requests:
+        return
+    args.resource_pool_mods = {**requests, **(getattr(args, "resource_pool_mods", None) or {})}
+    if not section:
+        args.config_mods.pop("resource_pool")
 
 
 def _deprecated_gpu_backend(arg: str) -> None:
@@ -99,13 +104,20 @@ def fill_default_node_local_pool(config: "CanaryConfig") -> dict[str, Any]:
     """Initialize the default single-node resource pool"""
     local: dict[str, Any] = {"id": os.uname().nodename}
     resources = local.setdefault("resources", {})
-    ht = modifiers.hyperthreads()
-    cpus: int = int(var) if (var := os.getenv("CANARY_TESTING_CPUS")) else cpu_count(logical=ht)
-    resources["cpus"] = [{"id": str(j), "slots": 1} for j in range(cpus)]
-    gpus: int = int(var) if (var := os.getenv("CANARY_TESTING_GPUS")) else 0
-    resources["gpus"] = [{"id": str(j), "slots": 1} for j in range(gpus)]
+    resources["cpus"] = _resource_specs(_detected_cpus(hyperthreads=False))
+    resources["gpus"] = _resource_specs(_testing_gpus())
     pool: dict[str, Any] = {"additional_properties": {}, "nodes": [local]}
     return pool
+
+
+def _detected_cpus(*, hyperthreads: bool) -> int:
+    if var := os.getenv("CANARY_TESTING_CPUS"):
+        return int(var)
+    return cpu_count(logical=hyperthreads)
+
+
+def _testing_gpus() -> int:
+    return int(var) if (var := os.getenv("CANARY_TESTING_GPUS")) else 0
 
 
 @hookimpl(trylast=True)
@@ -136,174 +148,91 @@ def canary_resource_pool_describe() -> str:
 
 
 @hookimpl(tryfirst=True, specname="canary_resource_pool_fill")
-def fill_pool_from_config(config: "CanaryConfig") -> dict[str, Any] | None:
-    """The pool the ``resource_pool`` section defines, if it defines one."""
+def fill_requested_pool(config: "CanaryConfig") -> dict[str, Any] | None:
+    """The pool ``-r`` and ``--enable-hyperthreads`` request, else the configured one."""
+    requests: dict[str, Any] = dict(config.getoption("resource_pool_mods") or {})
+    hyperthreads = bool(config.getoption("resource_pool_enable_hyperthreads"))
+    if file := requests.pop("file", None):
+        if requests or hyperthreads:
+            given = [f"-r {k}={v}" for k, v in requests.items()]
+            given += ["--enable-hyperthreads"] if hyperthreads else []
+            raise ValueError(
+                f"-r file={file} (--resource-pool-file) is the whole pool and cannot be "
+                f"combined with {', '.join(given)}"
+            )
+        return read_pool_file(file)
+    if requests or hyperthreads:
+        return requested_pool(requests, hyperthreads=hyperthreads)
     return modifiers.configured_pool()
 
 
-def pool_file_t(path: str) -> dict[str, Any]:
-    """Read ``--resource-pool-file``: a pool, bare or under a ``resource_pool`` key."""
-    try:
-        with open(path) as fh:
-            data = yaml.safe_load(fh)
-        payload = data["resource_pool"] if "resource_pool" in data else data
-        pool: dict[str, Any] = resource_pool_schema.validate(payload)
-    except Exception as e:
-        raise argparse.ArgumentTypeError(f"{path}: {e}") from e
+def read_pool_file(path: str) -> dict[str, Any]:
+    """Read a pool file: a pool, bare or under a ``resource_pool`` key."""
+    with open(path) as fh:
+        data = yaml.safe_load(fh)
+    payload = data["resource_pool"] if "resource_pool" in data else data
+    pool: dict[str, Any] = resource_pool_schema.validate(payload)
     pool["additional_properties"]["resource_pool_file"] = os.path.abspath(path)
     return pool
 
 
-@hookimpl(trylast=True, specname="canary_resource_pool_update")
-def finalize_resource_pool(config: "CanaryConfig", pool: "ResourcePool") -> None:
+def requested_pool(requests: dict[str, int], *, hyperthreads: bool) -> dict[str, Any]:
+    """The pool of ``-r`` *requests*: ``nodes`` identical local nodes.
+
+    - ``nodes=N``: N nodes (default 1).
+    - ``TYPE=N``: N instances of TYPE on each node; CPUs are detected (logical ones if
+      *hyperthreads*) unless given, and there are no GPUs unless given.
+    - ``slots_per_TYPE=N``: N slots on each instance of TYPE.
     """
-    Apply the pending resource-pool modifiers and move them to the pool's
-    ``applied_modifiers``.
-
-    Semantics:
-
-    - ``-r nodes=N`` sets the number of topology nodes.
-    - ``-r TYPE=N`` sets N instances of TYPE on each node.
-    - ``-r slots_per_TYPE=N`` multiplies slots on each resource instance of TYPE by N.
-    - ``--oversubscribe TYPE=N`` is equivalent to ``slots_per_TYPE=N``.
-    """
-    errors = 0
-    slots_per_rtype: Counter[str] = Counter()
-    mods = modifiers.take(pool)
-
-    if rp := modifiers.counts(mods):
-        # First handle topology-level node count. This must happen before
-        # resource-count overrides so that those overrides apply to every node.
-        for key, count in rp.items():
-            if not _is_node_type(key):
-                continue
-
-            try:
-                _set_node_count(pool, count)
-            except ValueError as e:
-                errors += 1
-                logger.error(str(e))
-                continue
-
-            if count > 1:
-                pool.allow_multinode = True
-
-        # Then apply resource-count overrides. These apply per node.
-        for key, count in rp.items():
-            if key.startswith("slots_per_") or _is_node_type(key):
-                continue
-
-            rtype = _normalize_resource_type(key)
-            _set_resource_count(pool, rtype, count)
-
-        # Then collect slots-per-resource overrides.
-        for key, count in rp.items():
-            if not key.startswith("slots_per_"):
-                continue
-
-            raw_rtype = key[10:]
-            if _is_node_type(raw_rtype):
-                errors += 1
-                logger.error(f"Cannot define {key}={count}; nodes do not have slots")
-                continue
-
-            rtype = _normalize_resource_type(raw_rtype)
-            if not _resource_type_defined(pool, rtype):
-                errors += 1
-                logger.error(
-                    f"Cannot define {key}={count} since {rtype} "
-                    "is not a defined resource pool member"
-                )
-                continue
-
-            slots_per_rtype[rtype] = count
-
-    if oversubscribe := mods.get("oversubscribe"):
-        for key, count in oversubscribe.items():
-            if _is_node_type(key):
-                errors += 1
-                logger.error("--oversubscribe cannot be applied to nodes")
-                continue
-
-            rtype = _normalize_resource_type(key)
-            if not _resource_type_defined(pool, rtype):
-                errors += 1
-                logger.error(
-                    f"Cannot define --oversubscribe={key}:{count} since {rtype} "
-                    "is not a defined resource pool member"
-                )
-                continue
-
-            slots_per_rtype[rtype] = count
-
+    errors: list[str] = []
+    counts: dict[str, int] = {}
+    slots: dict[str, int] = {}
+    nodes = 1
+    for key, count in requests.items():
+        if _is_node_type(key):
+            nodes = count
+        elif key.startswith("slots_per_"):
+            if _is_node_type(key[len("slots_per_") :]):
+                errors.append(f"Cannot define {key}={count}; nodes do not have slots")
+            else:
+                slots[_normalize_resource_type(key[len("slots_per_") :])] = count
+        else:
+            counts[_normalize_resource_type(key)] = count
+    if nodes < 1:
+        errors.append("Resource pool must contain at least one node")
+    counts.setdefault("cpus", _detected_cpus(hyperthreads=hyperthreads))
+    counts.setdefault("gpus", _testing_gpus())
+    resources = {rtype: _resource_specs(count) for rtype, count in counts.items()}
+    for rtype, count in slots.items():
+        if rtype not in resources:
+            errors.append(
+                f"Cannot define slots_per_{rtype}={count} since {rtype} "
+                "is not a defined resource pool member"
+            )
+            continue
+        for instance in resources[rtype]:
+            instance["slots"] *= count
     if errors:
-        raise ValueError("Stopping due to previous errors")
+        raise ValueError("; ".join(errors))
+    ids = [_local_node_id(), *(str(i) for i in range(1, nodes))]
+    requested = {**requests, **({"enable_hyperthreads": True} if hyperthreads else {})}
+    return {
+        "additional_properties": {"source": "-r", "requested": requested},
+        "nodes": [{"id": ids if nodes > 1 else ids[0], "resources": resources}],
+    }
 
-    for rtype, count in slots_per_rtype.items():
-        _multiply_slots_per_resource(pool, rtype, count)
+
+def pool_file_t(path: str) -> dict[str, str]:
+    """Check ``--resource-pool-file``/``-r file=`` *path* while parsing; ``{"file": path}``."""
+    try:
+        read_pool_file(path)
+    except Exception as e:
+        raise argparse.ArgumentTypeError(f"{path}: {e}") from e
+    return {"file": os.path.abspath(path)}
 
 
 def _resource_specs(count: int) -> list[dict[str, Any]]:
     return [{"id": str(j), "slots": 1} for j in range(count)]
-
-
-def _set_node_count(pool: "ResourcePool", count: int) -> None:
-    from .rpool import Node
-
-    if count < 1:
-        raise ValueError("Resource pool must contain at least one node")
-
-    if not pool.nodes:
-        pool.nodes.append(Node(id=_local_node_id(), resources={}))
-
-    if len(pool.nodes) > count:
-        del pool.nodes[count:]
-        _rebuild_node_index(pool)
-        return
-
-    template = pool.nodes[0]
-
-    for i in range(len(pool.nodes), count):
-        node = Node(
-            id=str(i),
-            resources=copy.deepcopy(template.resources),
-            additional_properties=copy.deepcopy(template.additional_properties),
-        )
-        pool.nodes.append(node)
-
-    _rebuild_node_index(pool)
-
-
-def _set_resource_count(pool: "ResourcePool", rtype: str, count: int) -> None:
-    specs = _resource_specs(count)
-
-    for node in pool.nodes:
-        node.resources[rtype] = copy.deepcopy(specs)
-        node._recompute_slots()
-
-
-def _multiply_slots_per_resource(pool: "ResourcePool", rtype: str, count: int) -> None:
-    for node in pool.nodes:
-        if rtype not in node.resources:
-            continue
-
-        for instance in node.resources[rtype]:
-            instance["slots"] *= count
-
-        node._recompute_slots()
-
-
-def _resource_type_defined(pool: "ResourcePool", rtype: str) -> bool:
-    return any(rtype in node.resources for node in pool.nodes)
-
-
-def _rebuild_node_index(pool: "ResourcePool") -> None:
-    pool._node_index.clear()
-
-    for node in pool.nodes:
-        if node.id in pool._node_index:
-            raise ValueError(f"Duplicate node ID in resource pool: {node.id!r}")
-        pool._node_index[node.id] = node
 
 
 def _local_node_id() -> str:
@@ -320,7 +249,9 @@ def _is_node_type(rtype: str) -> bool:
     return rtype in _NODE_RESOURCE_TYPES
 
 
-def resource_t(arg: str) -> dict[str, int]:
+def resource_t(arg: str) -> dict[str, Any]:
+    if arg.startswith(("file=", "file:")):
+        return pool_file_t(arg[5:])
     if match := re.search(resource_regex, arg):
         type = match.group(1)
         count = int(match.group(2))

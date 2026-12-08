@@ -113,9 +113,12 @@ In HPC mode, Canary resource pool overrides are rejected:
 
 **Rejected Options**:
 
-- ``-r`` / resource pool modifiers
+- ``-r`` / ``--resource-pool``
 - ``--resource-pool-file``
-- ``--oversubscribe``
+- a ``resource_pool`` the configuration defines
+
+``--oversubscribe`` is allowed; the scheduler decides whether to accept batches
+that ask for more slots per node than it has.
 
 **Rationale**:
 

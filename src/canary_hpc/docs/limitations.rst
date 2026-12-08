@@ -20,9 +20,11 @@ No Local Resource Overrides
 
 In HPC mode, Canary rejects the local resource-pool override flags:
 
-- ``-r``
+- ``-r`` / ``--resource-pool``
 - ``--resource-pool-file``
-- ``--oversubscribe``
+
+``--oversubscribe`` is allowed; the scheduler decides whether to accept batches
+that ask for more slots per node than it has.
 
 Resource availability comes from the selected backend and from the allocation it
 creates for each batch.

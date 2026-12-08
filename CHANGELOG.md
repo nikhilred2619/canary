@@ -1,22 +1,37 @@
 # Changelog
 
-## 26.12.8: resource-pool configuration, session config.json, finish hooks after failures, environment variables for config sections, exec prefix setting, exec prefix under flux and canary exec, node id lists
+## 26.12.8: resource-pool configuration, session config.json, finish hooks after failures, environment variables for config sections, exec prefix setting, exec prefix under flux and canary exec, node id lists, -r requests a pool
 
 Breaking changes:
 
 - **The `resource_pool` section is a resource pool,** in the shape of a
-  `--resource-pool-file`, so a configuration file can define the pool.  Per-type counts,
-  `slots_per_TYPE`, `oversubscribe` and `enable_hyperthreads` in a file go under
-  `resource_pool:additional_properties:modifiers`; `-r`, `-c resource_pool:TYPE:N`,
-  `--oversubscribe` and `--enable-hyperthreads` set them as before.  `resource_pool:file`
-  is gone: put the pool in the section or pass `--resource-pool-file`.
+  `--resource-pool-file`, so a configuration file can define the pool.  Per-type counts
+  (`resource_pool: {cpus: 4}`) in a file are an error naming `-r`, and
+  `resource_pool:file` is gone: put the pool in the section or pass
+  `--resource-pool-file`.
+- **`-r TYPE=N` requests a pool of one local node,** in place of a pool the configuration
+  defines; before, it adjusted whichever pool was built.  CPUs that `-r` does not give are
+  detected (logical ones with `--enable-hyperthreads`), `-r nodes=N` gives N such nodes
+  and `-r slots_per_TYPE=N` N slots on each instance of TYPE, as before.
+  `--resource-pool-file FILE` is `-r file=FILE`, the whole pool, and is an error with
+  other `-r` requests or `--enable-hyperthreads`.  `-c resource_pool:TYPE:N` still acts
+  as `-r TYPE=N`.
 
 Other changes:
 
-- **Resource-pool modifiers are applied once.**  The built pool records them in
-  `applied_modifiers`, and processes that get the session's configuration (workers,
-  batches, jobs) no longer apply `-r` and `--oversubscribe` a second time.  A saved pool
-  keeps `allow_multinode`.  `canary hpc run` refuses a configured pool too.
+- **`-r`, `--enable-hyperthreads` and `--oversubscribe` apply only to the invocation that
+  gives them.**  Processes that get the session's configuration (workers, batches, jobs)
+  no longer apply `-r` and `--oversubscribe` a second time.  A saved pool keeps
+  `allow_multinode`.  `-r` has the long form `--resource-pool`.
+- **`canary hpc run` refuses a pool its backend did not build** (from `-r`,
+  `--resource-pool-file` or the configuration), naming the pool's source.  It accepts
+  `--oversubscribe`, which multiplies the slots of the backend's pool.  Each batch's pool
+  is now the first nodes of the session's pool, as many as the batch needs, so the
+  batches get the multiplied slots too; whether the scheduler accepts batches that ask
+  for more slots per node than it has is up to it.
+- **GPU discovery fills only a single-node pool without GPUs.**  `canary_nvidia` and
+  `canary_amd` added the local GPUs to the first node of any pool, an HPC backend's
+  included.
 - **A session writes its configuration once, to `<session dir>/config.json`.**  It holds
   the merged configuration and the resource pool the session built.  `session.lock` names
   it (`"config": "config.json"`) instead of embedding a copy at every save, and jobs get

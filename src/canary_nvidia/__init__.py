@@ -18,12 +18,13 @@ def canary_configure(config: canary.Config) -> str | None:
 def canary_resource_pool_update(config: "canary.Config", pool: "canary.ResourcePool") -> None:
     """Fill local-node GPU resources from the selected GPU backend.
 
-    GPU backend discovery is local-node discovery, so this hook populates the
-    first node's resources. Multi-node/HPC plugins can replace or populate nodes
-    separately.
+    GPU discovery is local-node discovery: it fills a single-node pool that has no
+    GPUs, and leaves a multi-node (HPC) pool and one whose GPUs are set alone.
     """
+    if len(pool.nodes) != 1:
+        return
     node = pool.first_node()
-    if node.has_resource("gpus") and node.get_resource("gpus"):
+    if node.get_resource("gpus"):
         return
     gpu_specs = _nvidia_smi_list_gpus(config)
     if gpu_specs:

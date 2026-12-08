@@ -35,22 +35,10 @@ def make_cli_parser() -> Parser:
 def test_config_args():
 
     parser = make_argument_parser()
-    args = parser.parse_args(
-        [
-            "-c",
-            "debug:true",
-            "-c",
-            "resource_pool:cpus:8",
-            "-c",
-            "resource_pool:gpus:4",
-            "-e",
-            "SPAM=EGGS",
-        ]
-    )
+    args = parser.parse_args(["-c", "debug:true", "-e", "SPAM=EGGS"])
     config = Config()
     config.set_main_options(args)
     assert config.get("debug") is True
-    assert config.get("resource_pool:additional_properties:modifiers") == {"cpus": 8, "gpus": 4}
     assert config.get("environment")["set"]["SPAM"] == "EGGS"
     assert os.environ["SPAM"] == "EGGS"
     os.environ.pop("SPAM")

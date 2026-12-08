@@ -8,14 +8,15 @@ Resource Pool Considerations
 ============================
 
 When using the ``canary_hpc`` plugin in batched mode, the resource pool is constructed
-automatically from the batch scheduler backend (via ``hpc_connect``).  Any resource pool
-configuration supplied by the user — whether via command-line arguments, configuration files, or
-environment variables — is **rejected** when the HPC plugin is active.  The following options in
-particular are not honoured in batch mode:
+automatically from the batch scheduler backend (via ``hpc_connect``).  ``canary hpc run``
+refuses a pool it did not build:
 
-* ``-r`` / ``--resource-pool-file``
-* ``--oversubscribe``
-* ``resource_pool:`` configuration keys
+* ``-r`` / ``--resource-pool`` / ``--resource-pool-file``
+* a ``resource_pool`` the configuration defines
+
+``--oversubscribe`` is allowed: it multiplies the slots of the backend's pool, and each
+batch's pool is the first nodes of that pool, as many as the batch needs.  The scheduler
+decides whether to accept batches that ask for more slots per node than it has.
 
 .. note::
 

@@ -102,7 +102,7 @@ config.json
 
 The configuration the session runs with, written once, when the session is prepared:
 every scope, ``-f``, ``-c`` and the options merged, with the resource pool canary built
-as its ``resource_pool`` (modifiers applied, and recorded in ``applied_modifiers``).
+as its ``resource_pool``.
 Each job's environment names it in ``CANARYCFGFILE``, so a ``canary`` run inside a job
 loads it.  An HPC batch writes its own ``config.json``, a layer over the session's that
 sets only the batch's pool (see :ref:`the HPC execution model <hpc-config-layer>`).

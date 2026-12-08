@@ -331,10 +331,14 @@ class CanaryHPCConductor:
         hpc_connect.config.export()
         options = self._backend_options()
         self.backend: hpc_connect.Backend = hpc_connect.get_backend(backend, **options)
-        rpool_backend = canary.config.resource_manager.get_property("hpc_backend")
-        if rpool_backend != self.backend.name:
+        pool = canary.config.resource_manager.get_pool()
+        if pool.get_property("hpc_backend") != self.backend.name:
+            source = pool.get_property("source") or "a configured resource_pool"
             raise ValueError(
-                f"expected resource manager backend to be {self.backend.name} but got {rpool_backend}"
+                f"canary hpc run: the resource pool was not built by the {self.backend.name!r} "
+                f"backend (its source: {source}).  The backend defines the pool; run "
+                "without -r/--resource-pool, --resource-pool-file and a configured "
+                "resource_pool, and configure CPUs, GPUs and nodes in the hpc_connect backend"
             )
         # This private resource pool is only used to schedule local batch
         # submission workers. It is not the HPC test resource pool.

@@ -167,31 +167,20 @@ resource_pool
 
 The resource pool, in the shape a ``--resource-pool-file`` holds.  When the section
 defines ``nodes``, that is the pool; otherwise canary detects it (or a plugin, such as an
-HPC backend, supplies it).  ``additional_properties:modifiers`` adjusts whichever pool
-results:
+HPC backend, supplies it):
 
 .. code-block:: yaml
 
    resource_pool:
      allow_multinode: false
      nodes:
-     - id: node-0
+     - id: [node-0, node-1]  # one identical node per id
        resources:
          cpus: [{id: "0", slots: 1}, {id: "1", slots: 1}]
-     additional_properties:
-       modifiers:
-         gpus: 2                   # TYPE: N instances of TYPE on each node
-         nodes: 2                  # the number of nodes
-         slots_per_cpus: 2         # slots_per_TYPE: N slots on each instance of TYPE
-         oversubscribe: {cpus: 2}  # the same as slots_per_TYPE
-         enable_hyperthreads: true # count hyperthreads (logical CPUs) when detecting CPUs
 
-``--resource-pool-file FILE`` sets the pool for one invocation, and ``-r TYPE=N``,
-``--oversubscribe TYPE=N`` and ``--enable-hyperthreads`` set the modifiers, as ``-c
-resource_pool:cpus:8`` does: a key other than ``nodes``, ``allow_multinode`` and
-``additional_properties`` is a modifier.  A source that defines ``nodes`` replaces the pool of the
-sources below it, keeping their modifiers.  Building the pool applies the modifiers once
-and records them in the pool's ``applied_modifiers``.  A ``-c`` value given when a
-workspace is created is not stored in the workspace's configuration.  An HPC backend
-defines the pool itself, so ``canary hpc run`` refuses a configured pool and modifiers,
-from wherever they come.
+A source that defines ``nodes`` replaces the pool of the sources below it.  ``-r
+TYPE=N``, ``-r file=PATH`` (``--resource-pool-file``) and ``--enable-hyperthreads``
+are not settings: they request the pool of one invocation, in place of the configured
+one, and ``--oversubscribe TYPE=N`` multiplies the slots of whichever pool is built.  An
+HPC backend defines the pool itself, so ``canary hpc run`` refuses a configured pool and
+an ``-r`` pool.

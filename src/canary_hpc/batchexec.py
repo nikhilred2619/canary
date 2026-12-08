@@ -19,6 +19,7 @@ import hpc_connect.futures
 
 import canary
 from _canary.config.config import merge_config
+from _canary.resource_pool import expand_nodes
 from _canary.resource_pool import group_nodes
 from _canary.util import json_helper
 from _canary.util.envtransport import pack_environment
@@ -187,44 +188,31 @@ class HPCConnectRunner:
             logger.warning("Cancelled future (%s). cancel() returned %s", why, ok)
 
     def generate_resource_pool(self, batch: "TestBatch") -> None:
-        node_count = self.nodes_required(batch)
+        """Write the batch's pool: the first nodes of the session's pool, as many as it needs.
 
+        The pool is the session's as built, ``--oversubscribe`` included.  The scheduler
+        allocates each batch's nodes, so the ids are labels only and batches may share them.
+        """
+        node_count = self.nodes_required(batch)
+        session = canary.config.resource_manager.get_pool().getstate()
+        nodes = expand_nodes(session["nodes"])[:node_count]
+        if len(nodes) < node_count:
+            raise ValueError(
+                f"{batch}: needs {node_count} nodes, the session's pool has {len(nodes)}"
+            )
         additional_properties: dict[str, Any] = {
+            **session["additional_properties"],
             "node_count": node_count,
             "backend": self.backend.name,
             "source": "hpc-batch",
         }
-
-        resource_types = {
-            _canonical_resource_type(rtype) for rtype in self.backend.resource_types()
-        }
-        resource_types.update({"cpus", "gpus"})
-
-        nodes: list[dict[str, Any]] = []
-
-        for i in range(node_count):
-            resources: dict[str, list[dict[str, Any]]] = {}
-
-            for rtype in sorted(resource_types):
-                try:
-                    count = self.backend.count_per_node(rtype)
-                except ValueError:
-                    try:
-                        count = self.backend.count_per_node(_singular_resource_type(rtype))
-                    except ValueError:
-                        count = 0
-
-                resources[rtype] = _resource_specs(count, rtype=rtype)
-                additional_properties[f"{rtype}_per_node"] = count
-
-            nodes.append({"id": str(i), "resources": resources})
-
+        for rtype, instances in (nodes[0]["resources"] if nodes else {}).items():
+            additional_properties[f"{rtype}_per_node"] = len(instances)
         pool: dict[str, Any] = {
             "allow_multinode": node_count > 1,
             "additional_properties": additional_properties,
             "nodes": group_nodes(nodes),
         }
-
         f = batch.workspace.joinpath("resource_pool.json")
         f.write_text(json.dumps({"resource_pool": pool}, indent=2))
 
@@ -277,14 +265,6 @@ class HPCConnectRunner:
                     if count > per_node.get(rtype, 0):
                         per_node[rtype] = count
         return {rtype: count * node_count for rtype, count in per_node.items() if count > 0}
-
-
-def _canonical_resource_type(rtype: str) -> str:
-    return rtype if rtype.endswith("s") else f"{rtype}s"
-
-
-def _singular_resource_type(rtype: str) -> str:
-    return rtype[:-1] if rtype.endswith("s") else rtype
 
 
 #: Scheduler accounting states / substrings that mean "the scheduler ended the
@@ -351,20 +331,6 @@ def _scheduler_wall_limit_reason(
         )
 
     return None
-
-
-def _resource_specs(count: int, *, rtype: str) -> list[dict[str, Any]]:
-    specs: list[dict[str, Any]] = []
-
-    for j in range(count):
-        spec: dict[str, Any] = {"id": str(j), "slots": 1}
-
-        if rtype == "gpus":
-            spec["properties"] = {"vendor": "UNKNOWN"}
-
-        specs.append(spec)
-
-    return specs
 
 
 def _update_last_activity(batch: "TestBatch") -> None:

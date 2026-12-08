@@ -36,19 +36,23 @@ discover them\ [3]_. No other resource types exist unless you define them. Show 
 
   canary config show resource_pool
 
-``-r TYPE=N`` sets the number of instances of a resource type. Use it to add
-GPUs or any other resource, or to give Canary fewer CPUs than the machine has:
+``-r TYPE=N`` (``--resource-pool TYPE=N``) requests a pool of one local node
+with ``N`` instances of a resource type. CPUs that ``-r`` does not give are
+detected. Use it to add GPUs or any other resource, or to give Canary fewer CPUs
+than the machine has:
 
 .. code-block:: console
 
   canary -r gpus=4 run .
   canary -r cpus=8 -r fpgas=2 run .
 
-``-r nodes=N`` makes the pool ``N`` identical nodes.
+``-r nodes=N`` makes the pool ``N`` identical nodes, and ``-r slots_per_TYPE=N``
+gives each instance of ``TYPE`` ``N`` slots. ``-r`` replaces a pool the
+configuration defines.
 
 For anything more detailed, such as instances with several slots or nodes that
 differ, write the pool out in a YAML or JSON file and pass it with
-``--resource-pool-file``:
+``-r file=PATH`` (or ``--resource-pool-file PATH``):
 
 .. code-block:: yaml
 
@@ -69,7 +73,15 @@ differ, write the pool out in a YAML or JSON file and pass it with
 
   canary --resource-pool-file pool.yaml run .
 
-``-r`` options apply after the file is read, so they can adjust it.
+The file is the whole pool, so it cannot be combined with other ``-r``
+requests or ``--enable-hyperthreads``.
+
+``--oversubscribe TYPE=N`` multiplies the slots of each instance of ``TYPE`` in
+whichever pool was built, the file's, ``-r``'s or a plugin's:
+
+.. code-block:: console
+
+  canary run --oversubscribe cpus=2 .
 
 .. _test_resource_definition:
 
