@@ -133,6 +133,9 @@ class Config:
         self.pluginmanager.hook.canary_addconfig(config=self)
         self.resource_manager.clear()
         self.data = validate_config(data, source="the merged configuration")
+        # Applied here, by the configuration loaded from the scopes; a process loading a
+        # snapshot inherits the environment its parent applied.
+        self.apply_environment_mods(self.data.get("environment") or {})
         Config._set_log_level(self)
 
     @staticmethod
@@ -354,10 +357,10 @@ class Config:
             data["no_pager"] = True
 
         if args.config_mods:
-            validated_mods = config_schema.validate(args.config_mods)
-            data.update(validated_mods)
-            if envmods := validated_mods.get("environment"):
-                self.apply_environment_mods(envmods)
+            data = merge(data, config_schema.validate(args.config_mods))
+        if envmods := data.get("environment"):
+            # -f's and -c/-e's, merged; the scopes' were applied when they loaded.
+            self.apply_environment_mods(envmods)
 
         # -v/-q step from the configured level; debug means at least DEBUG.
         base = data.get("log_level") or self.get("log_level") or "INFO"
@@ -409,10 +412,14 @@ class Config:
             elif action == "prepend-path":
                 for pathname, path in values.items():
                     existing = os.getenv(pathname, "")
+                    if existing == path or existing.startswith(f"{path}:"):
+                        continue  # already applied in this process
                     os.environ[pathname] = f"{path}:{existing}" if existing else path
             elif action == "append-path":
                 for pathname, path in values.items():
                     existing = os.getenv(pathname, "")
+                    if existing == path or existing.endswith(f":{path}"):
+                        continue  # already applied in this process
                     os.environ[pathname] = f"{existing}:{path}" if existing else path
 
     def create_scope(self, name: str, file: str | None, data: dict[str, Any]) -> None:

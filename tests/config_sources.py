@@ -1,0 +1,78 @@
+# Copyright NTESS. See COPYRIGHT file for details.
+#
+# SPDX-License-Identifier: MIT
+
+"""How the configuration sources combine: the scopes, ``-f FILE``, and ``-c``/``-e``."""
+
+import os
+
+from _canary import config
+from _canary.config.argparsing import make_argument_parser
+from _canary.config.config import Config
+from _canary.testing import CanaryCommand
+from _canary.util.filesystem import working_dir
+
+FILE = """\
+canary:
+  run:
+    default_tag: filetag
+    timeout:
+      fast: 22
+  environment:
+    set:
+      FROM_FILE: "file"
+      OVERRIDDEN: "file"
+"""
+
+
+def test_dash_c_overrides_only_the_keys_it_names_in_a_dash_f_file(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    for name in ("FROM_FILE", "OVERRIDDEN", "FROM_E"):
+        monkeypatch.delenv(name, raising=False)  # restored after the test
+    (tmp_path / "f.yaml").write_text(FILE)
+    argv = ["-f", "f.yaml", "-c", "run:default_tag:clitag", "-e", "OVERRIDDEN=e", "-e", "FROM_E=e"]
+    with config.override():
+        config.set_main_options(make_argument_parser().parse_args(argv))
+        assert config.get("run:default_tag") == "clitag"
+        assert config.get("run:timeout:fast") == 22.0  # from the file, kept
+    assert (os.environ["FROM_FILE"], os.environ["OVERRIDDEN"], os.environ["FROM_E"]) == (
+        "file",
+        "e",
+        "e",
+    )
+
+
+def test_path_modifications_apply_once_however_often_they_are_applied(monkeypatch):
+    monkeypatch.setenv("SOME_PATH", "/base")
+    mods = {"prepend-path": {"SOME_PATH": "/first"}, "append-path": {"SOME_PATH": "/last"}}
+    cfg = Config(loadini=False)
+    cfg.apply_environment_mods(mods)
+    cfg.apply_environment_mods(mods)
+    assert os.environ["SOME_PATH"] == "/first:/base:/last"
+
+
+ENV_TEST = """\
+import os
+if __name__ == "__main__":
+    assert os.environ.get("FROM_LOCAL") == "local", os.environ.get("FROM_LOCAL")
+    assert os.environ.get("FROM_FILE") == "file", os.environ.get("FROM_FILE")
+    assert os.environ.get("FROM_E") == "e", os.environ.get("FROM_E")
+    assert os.environ["SOME_PATH"].split(":").count("/local") == 1, os.environ["SOME_PATH"]
+"""
+
+
+def test_tests_see_the_environment_section_of_every_source(tmp_path):
+    (tmp_path / "f.yaml").write_text(FILE)
+    (tmp_path / "t").mkdir()
+    (tmp_path / "t" / "env.pyt").write_text(ENV_TEST)
+    env = {**os.environ, "SOME_PATH": "/base"}
+    with working_dir(str(tmp_path)):
+        assert CanaryCommand("init")(".", env=env).returncode == 0
+        for path in ("environment:set:FROM_LOCAL", "environment:prepend-path:SOME_PATH"):
+            value = "local" if path.endswith("LOCAL") else "/local"
+            cp = CanaryCommand("config")("set", "--local", path, value, env=env, check=False)
+            assert cp.returncode == 0, cp.stderr
+        run = CanaryCommand("run")
+        run.add_default_args("-f", "f.yaml", "-e", "FROM_E=e")
+        cp = run("t", env=env, check=False, capture_output=True, text=True)
+    assert cp.returncode == 0, cp.stdout + cp.stderr

@@ -1,6 +1,6 @@
 # Changelog
 
-## 26.12.7: rerunning a results directory, jobs after a blocked dependency, ctest compatibility, rc files, TUI logs, server inbox and signals, overlapping dependencies, smaller lock files, utility fixes, cli fixes, --snapshot-inputs deprecated, vvtest options on reruns
+## 26.12.7: rerunning a results directory, jobs after a blocked dependency, ctest compatibility, rc files, TUI logs, server inbox and signals, overlapping dependencies, smaller lock files, utility fixes, cli fixes, --snapshot-inputs deprecated, vvtest options on reruns, configuration fixes
 
 Breaking changes:
 
@@ -16,6 +16,14 @@ Other changes:
   `vvtest_util.OPTIONS` as `[]`, although the job's spec was generated with the options.
   `OPTIONS` now holds the options its generation used, the ones in the job's id; an
   option that no `#VVT` directive tests is no longer in it.
+- **Configuration fixes:**
+  - `-p no:NAME` and `CANARY_PLUGINS=no:NAME` block the plugin `NAME`, as documented.
+    They failed with `Error importing plugin 'no:NAME'`.  `canary config show plugin`
+    no longer fails when a plugin is blocked.
+  - `-c` and `-e` override only the keys they name in a `-f` file.  `canary -f f.yaml -c
+    run:default_tag:x` dropped the file's other `run` settings, such as its timeouts.
+  - The `environment` section of the site, global and workspace configuration and of a
+    `-f` file is applied to the test environment.  Only `-c` and `-e` were applied.
 - **`canary run TestResults/<dir>` reruns the jobs under `<dir>`.**  It reported
   `no jobs to run` for any directory of the results view: only the exact path of a test
   file selected anything.  `canary rebaseline` and `canary runhook` given a results

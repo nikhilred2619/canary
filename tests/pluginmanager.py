@@ -455,3 +455,34 @@ def test_maybe_get_autoload_plugin_spec_uses_importable_module(tmp_path, monkeyp
     monkeypatch.syspath_prepend(str(pkgdir))
 
     assert maybe_get_autoload_plugin_spec(base=tmp_path) == {"name": "canaryhooks"}
+
+
+@pytest.mark.parametrize("spec", ["no:spec_hook", "no:spec_hook.py", "no:sub/spec_hook.py"])
+def test_a_no_spec_blocks_the_plugin_it_names(tmp_path, pm, spec):
+    from _canary.plugins.specs import normalize_plugin_spec
+
+    pm.import_plugin(str(_write_file(tmp_path / "spec_hook.py", "X = 1\n")))
+    assert normalize_plugin_spec(spec, base=tmp_path) == {"name": "no:spec_hook"}
+    pm.consider_plugin_spec(normalize_plugin_spec(spec, base=tmp_path))
+    assert pm.get_plugin("spec_hook") is None
+    assert pm.is_blocked("spec_hook")
+
+
+@pytest.mark.parametrize("how", ["option", "environment"])
+def test_no_name_on_the_command_line_or_in_canary_plugins_blocks_a_plugin(tmp_path, how):
+    import os
+
+    from _canary.testing import CanaryCommand
+    from _canary.util.filesystem import working_dir
+
+    show = CanaryCommand("config")
+    env = dict(os.environ)
+    if how == "option":
+        show.add_default_args("-p", "no:canary_hpc")
+    else:
+        env["CANARY_PLUGINS"] = "no:canary_hpc"
+    with working_dir(str(tmp_path)):
+        cp = show("show", "plugin", env=env, check=False, capture_output=True, text=True)
+    assert cp.returncode == 0, cp.stderr
+    assert "canary_hpc" not in cp.stdout
+    assert "builtin.api" in cp.stdout

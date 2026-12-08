@@ -122,6 +122,11 @@ class CanaryPluginManager(pluggy.PluginManager):
         directory to prepend to ``sys.path`` before import.
         """
         name = spec["name"]
+        if name.startswith("no:"):
+            blocked = name[3:]
+            self.unregister(name=blocked)
+            self.set_blocked(blocked)
+            return
         if self.is_blocked(name):
             return
 

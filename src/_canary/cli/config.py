@@ -157,6 +157,8 @@ def list_name_plugin(pluginmanager: pluggy.PluginManager) -> list[tuple[str, str
     plugins: list[tuple[str, str, str]] = []
 
     for name, plugin in pluginmanager.list_name_plugin():
+        if plugin is None:  # blocked (-p no:NAME): pluggy keeps its name, without a plugin
+            continue
         file = getfile(plugin)
         namespace = getnamespace(plugin)
         root_namespace = namespace.split(".")[0]
