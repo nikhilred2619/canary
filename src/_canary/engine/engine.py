@@ -15,6 +15,7 @@ Session preparation and execution.
 (:mod:`~_canary.engine.collection`, :mod:`~_canary.engine.selection`).
 """
 
+import dataclasses
 import datetime
 import functools
 import os
@@ -22,6 +23,7 @@ import shutil
 from collections import Counter
 from pathlib import Path
 from typing import TYPE_CHECKING
+from typing import Any
 from typing import Callable
 from typing import Literal
 
@@ -73,6 +75,24 @@ def _in_use(method: Callable) -> Callable:
 JobEventObserver = Callable[[dict], None]
 
 _SESSION_DIR_VARIABLES = ("PYTHONPATH", "PATH")
+
+
+@dataclasses.dataclass
+class RunRequest:
+    """What one invocation asks of a session run, besides the specs and the strategy."""
+
+    #: The command that asked (``run``, ``hpc``, ...); ``session.lock`` records it.
+    command: str | None = None
+    #: The options it asked with, unset ones left out; ``session.lock`` records them.
+    options: dict[str, Any] = dataclasses.field(default_factory=dict)
+    #: Run at most this many jobs at a time; ``None`` for the backend's default.
+    workers: int | None = None
+    #: Stop after the first job that does not pass.
+    fail_fast: bool = False
+    #: Exit normally, not with an error, when no job is runnable.
+    empty_ok: bool = False
+    #: Arguments added to each job's command line; ``None`` keeps the jobs' own.
+    script_args: list[str] | None = None
 
 
 class Engine:
@@ -201,6 +221,7 @@ class Engine:
         inplace: bool = False,
         view_t: ViewSettings | None = None,
         only: str = "not_pass",
+        request: RunRequest | None = None,
     ) -> Session:
         """Executes a set of job specifications in a new or existing session.
 
@@ -210,13 +231,15 @@ class Engine:
             inplace: If True, run jobs in their existing result directories.
             view_t: View settings.
             only: Rerun strategy (e.g., 'not_pass').
+            request: What the invocation asked of the run besides the specs.
 
         Returns:
             The resulting Session object.
         """
+        request = request or RunRequest()
         with paused_gc():
-            s = self.prepare(specs, session=session, inplace=inplace, only=only)
-        return self.execute(s, view_t=view_t)
+            s = self.prepare(specs, session=session, inplace=inplace, only=only, request=request)
+        return self.execute(s, view_t=view_t, request=request)
 
     def job_for(self, spec_id: str, *, session: str | None = None) -> Job:
         """Build the job for *spec_id* (with its upstreams) in *session*, ready to run again.
@@ -281,6 +304,7 @@ class Engine:
         session: str | None = None,
         inplace: bool = False,
         only: str = "not_pass",
+        request: RunRequest | None = None,
     ) -> Session:
         """Build the jobs for *specs* and return a Session ready for :meth:`execute`.
 
@@ -292,6 +316,7 @@ class Engine:
             session: Name of an existing session to reuse.
             inplace: If True, run jobs in their existing result directories.
             only: Rerun strategy (e.g. ``'not_pass'``).
+            request: What the invocation asked of the run; ``session.lock`` records it.
 
         Raises:
             ValueError: If *session* is given but does not exist.
@@ -312,7 +337,14 @@ class Engine:
             f"{len(specs)} spec(s), {len(jobs)} job(s), {len(ready)} unmasked"
         )
 
-        s = Session(name=session_dir.name, prefix=session_dir, jobs=ready, reused=reuse_session)
+        request = request or RunRequest()
+        s = Session(
+            name=session_dir.name,
+            prefix=session_dir,
+            jobs=ready,
+            reused=reuse_session,
+            request={"command": request.command, **request.options},
+        )
         s.excluded = dict(Counter(job.mask.reason or "masked" for job in jobs if job.mask))
         s.only = only
         if is_parent and not reuse_session:
@@ -321,7 +353,13 @@ class Engine:
         return s
 
     @_in_use
-    def execute(self, session: Session, *, view_t: ViewSettings | None = None) -> Session:
+    def execute(
+        self,
+        session: Session,
+        *,
+        view_t: ViewSettings | None = None,
+        request: RunRequest | None = None,
+    ) -> Session:
         """Run a Session returned by :meth:`prepare` and finalize its results."""
         ws = self.workspace
         s = session
@@ -353,7 +391,9 @@ class Engine:
         try:
             if live_view := view_manager.start():
                 ws.register_view(live_view)
-            self._run_session(s, self._context(view_manager), parent=is_parent)
+            self._run_session(
+                s, self._context(view_manager), parent=is_parent, request=request or RunRequest()
+            )
         except StopExecution:
             if is_parent and not s.reused and not s.ran:
                 # Nothing ran: left behind, the session would be listed and counted as
@@ -400,12 +440,9 @@ class Engine:
         selector = select.RuntimeSelector(jobs, workspace=self.workspace.root)
         selector.add_rule(rules.ResourceCapacityRule())
         selector.add_rule(rerun.RerunRule(strategy=only))
-        timeout = config.get_timeout_option("session")
-        if timeout is None:
-            timeout = config.get("timeout:session")
-        if timeout is not None and float(timeout) >= 0.0:
-            if fac := config.get_timeout_option("multiplier"):
-                timeout *= fac
+        timeout = config.get_timeout("session")
+        if timeout is not None and timeout >= 0.0:
+            timeout *= config.timeout_multiplier()
             selector.add_rule(rules.SessionTimeoutRule(timeout=timeout))
         logger.trace(f"runtime selection: only={only} session timeout={timeout}")
         selector.run()
@@ -436,16 +473,27 @@ class Engine:
             ready.append(job)
         return ready
 
-    def _run_session(self, session: Session, context: ExecutionContext, *, parent: bool) -> None:
+    def _run_session(
+        self, session: Session, context: ExecutionContext, *, parent: bool, request: RunRequest
+    ) -> None:
         """Run the runnable jobs of *session* through the ``canary_runtests`` hooks."""
         session.prefix.mkdir(parents=True, exist_ok=True)
         ready = [job for job in session.jobs if job.is_runnable()]
-        runner = Runner(ready, session.name, context=context)
+        if request.script_args is not None:
+            for job in ready:
+                job.script_args = list(request.script_args)
+        runner = Runner(
+            ready,
+            session.name,
+            context=context,
+            workers=request.workers,
+            fail_fast=request.fail_fast,
+        )
         session.ran = ready
         logger.trace(f"{len(ready)} of {len(session.jobs)} job(s) runnable")
 
         if not ready:
-            exit_code = 0 if config.getoption("empty_ok") else notests_exit_status
+            exit_code = 0 if request.empty_ok else notests_exit_status
             raise StopExecution("no jobs to run", exit_code=exit_code)
 
         parent_session = parent

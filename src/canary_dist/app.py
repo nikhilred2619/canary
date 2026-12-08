@@ -128,4 +128,4 @@ def run(options: DistRunOptions) -> int:
     logger.trace(f"dist run: server {server_url}")
     conductor = DistributedPoolConductor(server_url=server_url)
     conductor.register(canary.config.pluginmanager)
-    return run_session(options)
+    return run_session(options, command="dist")

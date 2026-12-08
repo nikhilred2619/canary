@@ -76,7 +76,7 @@ class _StatusRenderer:
 
     def _name(self, job: "Job") -> str:
         if self._display_name is None:
-            style = config.getoption("console_style") or {}
+            style = config.get("console_style") or {}
             resolve = style.get("name", "short") == "long"
             self._display_name = job.display_name(style="rich", resolve=resolve)
         return self._display_name

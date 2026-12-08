@@ -170,7 +170,7 @@ def test_required_resources_uses_max_per_job_resources(tmp_path):
 
 def test_resource_checkout_timeout_covers_queue_wait_plus_backstop(tmp_path, monkeypatch):
     monkeypatch.setattr(
-        "canary.config.get_timeout_option", lambda name: 600.0 if name == "queue" else None
+        "canary.config.get_timeout", lambda name: 600.0 if name == "queue" else None
     )
     monkeypatch.setattr("canary_hpc.batchspec.MIN_BATCH_WALL", 0.0)  # the formula, unfloored
 

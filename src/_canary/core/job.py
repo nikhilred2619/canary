@@ -527,6 +527,8 @@ class Job(BaseJob):
 
         self.dependencies: list[Dependency] = dependencies or []
         self.records: list[dict[str, Any]] = []
+        #: Arguments the run adds to the job's command line (``canary run ... -- ARGS``).
+        self.script_args: list[str] = []
 
     def __eq__(self, other) -> bool:
         if not isinstance(other, Job):
@@ -553,6 +555,7 @@ class Job(BaseJob):
             "rparameters": self.rparameters,
             "mask": self._mask,
             "records": self.records,
+            "script_args": self.script_args,
         }
 
     @classmethod
@@ -574,6 +577,7 @@ class Job(BaseJob):
         if mask := d.get("mask"):
             obj._mask = mask
         obj.records = list(d.get("records") or [])
+        obj.script_args = list(d.get("script_args") or [])
         if table := d.get("upstream"):
             for job in (*table.values(), obj):
                 job.dependencies = [_resolve(dep, table) for dep in job.dependencies]
@@ -884,7 +888,7 @@ class Job(BaseJob):
             self.add_record("dependency", dependency_record(dep), author="canary")
         self.workspace.remove(missing_ok=True)
         self.create_workspace()
-        copy_all_resources: bool = config.getoption("copy_all_resources", False)
+        copy_all_resources = bool(config.get("copy_all_resources"))
         input_inventory: list[dict[str, Any]] = []
         prefix = datetime.datetime.now().strftime("%Y-%m-%d-%H:%M:%S.%f")
         with open(self.workspace.joinpath(self.stdout), "a") as file:

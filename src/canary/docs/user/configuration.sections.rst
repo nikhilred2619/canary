@@ -45,8 +45,11 @@ Set test timeouts based on :ref:`keywords<directive-keywords>`.  The ``fast`` an
     multiplier: X  # (number) default: 1, scales every test timeout
     session: T  # (number or str) default: -1 (no limit), for the whole session
 
-A ``CANARY_TIMEOUT_<KEY>`` environment variable sets ``timeout:<key>``, for example
-``CANARY_TIMEOUT_DEFAULT=10m``, and ``--timeout KEY=T`` sets it for one run.
+A test's timeout is ``timeout:all`` if it is set, else the timeout of the test's first
+keyword that has one, else ``timeout:default``.  A ``CANARY_TIMEOUT_<KEY>`` environment
+variable sets ``timeout:<key>``, for example ``CANARY_TIMEOUT_DEFAULT=10m``, and
+``--timeout KEY=T`` sets it for one run (``--timeout all=T``, or ``*=T``, sets
+``timeout:all``).
 
 .. note::
 
@@ -108,6 +111,27 @@ The view controls how ``TestResults/`` is populated after each run:
 - ``only`` — ``all`` (default), ``failed`` (write only failed job results), or
   ``passed`` (write only passing job results)
 
+
+console_style
+-------------
+
+.. code-block:: yaml
+
+   console_style:
+     name: short  # (short or long) how jobs are named on the console
+     live: true  # (bool) update the console live while jobs run
+
+``--style key=value`` sets it for one run.
+
+copy_all_resources
+------------------
+
+.. code-block:: yaml
+
+   copy_all_resources: false  # (bool) copy a test's resources into its job directory
+
+When true, resources a test would link are copied instead.  ``--copy-all-resources``
+sets it for one run.
 
 cache
 -----

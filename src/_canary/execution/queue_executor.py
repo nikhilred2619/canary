@@ -445,8 +445,10 @@ class ResourceQueueExecutor:
         max_workers: int = -1,
         busy_wait_time: float = 0.01,
         event_bus: EventBus | None = None,
+        fail_fast: bool = False,
     ):
         self.max_workers = mp.max_workers(hint=max_workers)
+        self.fail_fast = fail_fast
         self.queue: ResourceQueue = queue
         self.executor = executor
         self.busy_wait_time = busy_wait_time
@@ -469,7 +471,7 @@ class ResourceQueueExecutor:
         self.slots_by_id: dict[str, ExecutionSlot] = {}
 
     def live_reporting(self) -> bool:
-        style = config.getoption("console_style") or {}
+        style = config.get("console_style") or {}
         live_reporting: bool = style.get("live", True)
         if config.get("debug"):
             live_reporting = False
@@ -905,7 +907,7 @@ class ResourceQueueExecutor:
 
     def _stop_if_failing_fast(self, slot: ExecutionSlot) -> None:
         """Raise :class:`FailFast` if ``--fail-fast`` is on and *slot*'s job did not pass."""
-        if config.getoption("fail_fast") and compute_returncode([slot.job], permissive=True):
+        if self.fail_fast and compute_returncode([slot.job], permissive=True):
             raise FailFast(slot.job)
 
     def _finish_abnormal_slot(

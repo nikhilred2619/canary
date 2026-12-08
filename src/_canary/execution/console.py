@@ -69,7 +69,7 @@ class Reporter:
         self, executor: ReporterExecutorProtocol, live_columns: str | Sequence[str] | None = None
     ) -> None:
         self.executor = executor
-        style = config.getoption("console_style") or {}
+        style = config.get("console_style") or {}
         self.namefmt = style.get("name", "short")
 
         self.live_columns: tuple[str, ...]
@@ -579,7 +579,7 @@ class EventReporter(Reporter):
 
         self.debug = bool(config.get("debug"))
 
-        style = config.getoption("console_style") or {}
+        style = config.get("console_style") or {}
         self.progress_interval = float(style.get("progress_interval", 60.0))
         self._last_progress = 0.0
 

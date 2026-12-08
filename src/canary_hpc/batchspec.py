@@ -250,11 +250,7 @@ class TestBatch(BaseJob):
 
     @cached_property
     def timeout_multiplier(self) -> float:
-        if t := canary.config.get_timeout_option("multiplier"):
-            return float(t)
-        elif t := canary.config.get("timeout:multiplier"):
-            return float(t)
-        return 1.0
+        return canary.config.timeout_multiplier()
 
     @property
     def timeout(self) -> float:
@@ -262,7 +258,7 @@ class TestBatch(BaseJob):
 
     @property
     def queue_timeout(self) -> float:
-        return canary.config.get_timeout_option("queue") or (4.0 * 60.0 * 60.0)
+        return canary.config.get_timeout("queue") or (4.0 * 60.0 * 60.0)
 
     def total_timeout(self) -> float:
         return self.queue_timeout + self.wall_limit()

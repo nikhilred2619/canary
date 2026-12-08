@@ -90,6 +90,7 @@ def load(options: BootstrapOptions) -> Context:
 
     for spec in config_mod.get_bootstrap_plugin_specs(argv_plugins=options.plugins):
         config.pluginmanager.consider_plugin_spec(spec)
+    config.set_bootstrap(dataclasses.asdict(options))
     return Context(options=options)
 
 
@@ -104,6 +105,7 @@ def configure(
     if options is not None:
         ctx.options = options
     opts = ctx.options
+    config.set_bootstrap(dataclasses.asdict(opts))
     config.apply_main_options(
         config_file=opts.config_file,
         config_mods=opts.config_mods,

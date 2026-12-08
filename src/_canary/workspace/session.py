@@ -45,6 +45,8 @@ class Session:
     excluded: dict[str, int] = dataclasses.field(default_factory=dict)
     #: The rerun strategy (``--only``) the session's jobs were chosen with.
     only: str | None = None
+    #: The command and the options the session was asked to run with.
+    request: dict[str, Any] = dataclasses.field(default_factory=dict)
     environment: dict[str, Any] = dataclasses.field(default_factory=lambda: _environment())
 
     def __post_init__(self) -> None:
@@ -110,7 +112,7 @@ class Session:
             "summary": self.summary() if finished else None,
             "excluded": dict(self.excluded),
             "jobs": [{"id": job.id, "name": job.name} for job in self.jobs],
-            "request": {**_request(), **({"only": self.only} if self.only else {})},
+            "request": {**self.request, **({"only": self.only} if self.only else {})},
             "environment": self.environment,
             "argv": list(sys.argv),
             "config": SESSION_CONFIG_FILE,
@@ -173,8 +175,3 @@ def _environment() -> dict[str, Any]:
         "pid": os.getpid(),
         "cwd": os.getcwd(),
     }
-
-
-def _request() -> dict[str, Any]:
-    """The command and the options it ran with (``app.options.install``), unset ones left out."""
-    return {"command": config.getoption("command"), **(config.getoption("run_request") or {})}

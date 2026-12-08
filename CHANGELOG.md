@@ -19,6 +19,20 @@ Breaking changes:
 
 Other changes:
 
+- **`--style` and `--copy-all-resources` set settings:** `console_style` and
+  `copy_all_resources`, which a configuration file can set too.  `--workers`,
+  `--fail-fast`, `--empty-ok` and `-- ARGS` are passed to the run as arguments: the
+  engine gives the runner `workers` and `fail_fast` (`runner.workers` and
+  `runner.fail_fast` for plugins that implement `canary_runtests`) and each job its
+  `script_args`, which `testcase.lock` records.  Core no longer reads options with
+  `config.getoption`.
+- **Timeouts come only from the `timeout` section.**  A test's timeout is
+  `timeout:all`, else its first keyword's, else `timeout:default`; `--timeout K=T` sets
+  `timeout:K` for the run and `--timeout all=T` (or `*=T`) `timeout:all`.  Before,
+  `--timeout default=T` also replaced the configured keyword timeouts, and the session
+  timeout was scaled only by a `--timeout multiplier=X`, not by a configured one.
+  `config.get_timeout(name)` reads a timeout; `config.get_timeout_option` is its former
+  name.
 - **`canary.app.bootstrap(BootstrapOptions)` sets canary up without a command line:**
   the directory, workspace, plugins, `-f`/`-c` settings, log level and color that the
   main command-line options give.  `app.start` runs `canary_configure` and

@@ -40,7 +40,6 @@ import dataclasses
 import datetime
 import functools
 import inspect
-import io
 import os
 import sys
 import threading
@@ -53,8 +52,6 @@ from typing import TYPE_CHECKING
 from typing import Any
 from typing import Callable
 from typing import Generator
-
-import rich
 
 from .. import config
 from ..core.job import Job
@@ -84,6 +81,10 @@ class Runner:
     jobs: list["Job"]
     session: str
     context: "ExecutionContext"
+    #: At most this many jobs at a time (``--workers``); ``None`` for the default.
+    workers: int | None = None
+    #: Stop after the first job that does not pass (``--fail-fast``).
+    fail_fast: bool = False
     _returncode: int = -20
     start: float = dataclasses.field(default=-1.0, init=False)
     finish: float = dataclasses.field(default=-1.0, init=False)
@@ -275,10 +276,14 @@ def default_runtests(runner: Runner) -> bool:
         logger.exception("Unable to create resource queue")
         raise
     executor = JobExecutor()
-    max_workers = config.getoption("workers") or -1
+    max_workers = runner.workers or -1
     logger.trace(f"default_runtests: local process pool, max_workers={max_workers}")
     with ResourceQueueExecutor(
-        queue, executor, max_workers=max_workers, event_bus=get_event_bus()
+        queue,
+        executor,
+        max_workers=max_workers,
+        event_bus=get_event_bus(),
+        fail_fast=runner.fail_fast,
     ) as ex:
         ex.add_listener(functools.partial(record_job_event, runner.context))
         ex.run()
@@ -531,8 +536,6 @@ def print_session_summary(jobs: list["Job"], *, duration: float, returncode: int
 
     from .console import build_final_table
 
-    if N := config.getoption("durations"):
-        print_durations(list(jobs), N)
     footer = _build_footer_text(jobs, duration=duration, returncode=returncode)
     rprint(build_final_table(jobs, footer_text=footer))
     if config.get("debug"):
@@ -595,21 +598,3 @@ def print_footer(jobs: list["Job"], title: str, *, duration: float) -> None:
         "[bold]%(title)s[/bold] -- %(s)s in [bold]%(t)s[/bold]" % kwds,
         extra={"prefix": f"{glyphs.sparkles}{glyphs.sparkles} "},
     )
-
-
-def print_durations(jobs: list["Job"], N: int) -> None:
-    jobs.sort(key=lambda x: x.timekeeper.duration())
-    ix = list(range(len(jobs)))
-    if N > 0:
-        ix = ix[-N:]
-    kwds = {"t": glyphs.turtle, "N": N}
-    fp = io.StringIO()
-    fp.write("%(t)s%(t)s Slowest %(N)d durations %(t)s%(t)s\n" % kwds)
-    for i in ix:
-        duration = jobs[i].timekeeper.duration()
-        if duration < 0:
-            continue
-        name = jobs[i].display_name(style="rich")
-        id = jobs[i].id[:7]
-        fp.write("  %6.2f   %s %s\n" % (duration, id, name))
-    rich.print(fp.getvalue().strip(), file=sys.stderr)

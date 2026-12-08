@@ -230,12 +230,12 @@ class FluxConductor:
 
 
 def allocation_queue_timeout() -> float:
-    return canary.config.get_timeout_option("queue") or 1200.0
+    return canary.config.get_timeout("queue") or 1200.0
 
 
 def allocation_time_limit() -> float:
     # Return the allocation time limit in seconds
-    if t := canary.config.get_timeout_option("allocation"):
+    if t := canary.config.get_timeout("allocation"):
         return float(t)
     if alloc_args := canary.config.getoption("flux_alloc_args"):
         p = argparse.ArgumentParser()
@@ -246,7 +246,7 @@ def allocation_time_limit() -> float:
                 return float(a.qtime) * 60.0
             except ValueError:
                 return time_in_seconds(a.qtime)
-    if t := canary.config.get_timeout_option("session"):
+    if t := canary.config.get_timeout("session"):
         return float(t)
     return 3600.0
 

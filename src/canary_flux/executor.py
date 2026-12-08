@@ -608,7 +608,7 @@ class FluxDirectExecutor:
         self.futures.clear()
 
     def _should_live_report(self) -> bool:
-        style = canary.config.getoption("console_style") or {}
+        style = canary.config.get("console_style") or {}
         live = style.get("live", True)
 
         if canary.config.get("debug"):

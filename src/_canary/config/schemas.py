@@ -142,6 +142,16 @@ def migrate_run_section(data: Any) -> Any:
     return data
 
 
+console_style_schema = Schema(
+    {
+        Optional("name"): Or("short", "long"),
+        Optional("live"): Use(boolean),
+        Optional("live_columns"): str,
+        Optional("progress_interval"): Use(float),
+    }
+)
+
+
 class ConfigSchema(Schema):
     """The configuration schema; it reads a ``run`` section's settings at their new paths."""
 
@@ -165,6 +175,8 @@ config_schema = ConfigSchema(
         Optional("scratch"): any_schema,
         Optional("timeout"): {Optional(str): Use(time_in_seconds)},
         Optional("cache"): {Optional("dir"): optional_str},
+        Optional("console_style"): console_style_schema,
+        Optional("copy_all_resources"): Use(boolean),
         Optional("paths"): {Optional("remap"): [{"from": str, "to": str}]},
         Optional("system"): any_schema,
         Optional("aliases"): {str: str},

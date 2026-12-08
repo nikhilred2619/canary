@@ -186,7 +186,7 @@ allocation_queue_timeout()
 **Returns**: Queue timeout in seconds (float)
 
 **Behavior**:
-- Returns ``config.get_timeout_option("queue")`` if set
+- Returns ``config.get_timeout("queue")`` if set
 - Returns 1200.0 if not set
 - Used for allocation request and job submission waits
 
@@ -198,9 +198,9 @@ allocation_time_limit()
 **Returns**: Allocation time limit in seconds (float)
 
 **Behavior**:
-- Returns ``config.get_timeout_option("allocation")`` if set
+- Returns ``config.get_timeout("allocation")`` if set
 - Parses ``--alloc-arg`` for ``--time-limit`` if available
-- Returns ``config.get_timeout_option("session")`` as fallback
+- Returns ``config.get_timeout("session")`` as fallback
 - Returns 3600.0 as final default
 - Converts time strings to seconds
 

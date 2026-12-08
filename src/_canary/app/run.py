@@ -19,6 +19,7 @@ from .. import config
 from ..core.jobspec import Mask
 from ..engine import rerun
 from ..engine.engine import Engine
+from ..engine.engine import RunRequest
 from ..engine.rerun import StrategyType
 from ..util import logging
 from ..util.misc import paused_gc
@@ -33,7 +34,7 @@ from ..workspace.workspace import NotAWorkspaceError
 from ..workspace.workspace import Workspace
 from .collect import CollectOptions
 from .options import field
-from .options import install
+from .options import request_record
 from .pathspec import ALL_TAG
 from .pathspec import RequestNode
 from .pathspec import TagRequest
@@ -50,7 +51,7 @@ def parse_timeout(value: str) -> dict[str, float]:
     """``type=T`` (``T`` a duration such as ``40s`` or ``1h20m``) as ``{type: seconds}``."""
     if match := re.search(r"^(\*|[\w-]+)[:=](.*)$", value):
         key = match.group(1).lower().replace("-", "_")
-        return {"*" if key == "all" else key: time_in_seconds(match.group(2))}
+        return {"all" if key == "*" else key: time_in_seconds(match.group(2))}
     raise ValueError(f"Incorrect timeout spec: {value}, expected 'type=value'")
 
 
@@ -161,7 +162,7 @@ class RunOptions(SelectionFilters, CollectOptions):
         help=TIMEOUT_HELP,
     )
     console_style: dict[str, Any] = field(
-        default_factory=lambda: {"name": "short", "live": True},
+        default_factory=dict,
         flags=("-s", "--style"),
         metavar="key=value",
         parse=parse_style,
@@ -267,16 +268,14 @@ def _resolve_specs(workspace: Workspace, request: RequestNode, options: RunOptio
     return specs
 
 
-def run(options: RunOptions) -> int:
+def run(options: RunOptions, *, command: str = "run") -> int:
     """Run (or re-run) the tests *options* names and return the session's exit code.
 
     Opens the workspace enclosing the current directory, or creates one there.  The
-    options also become ``config.options`` (what ``config.getoption`` answers), as the
-    engine and plugins read them there.
+    options that are settings (``--timeout``, ``--style``, ``--copy-all-resources``) set
+    them for this run; *command* names the command for ``session.lock``.
     """
-    install(options)
-    if options.timeout:
-        config.set("timeout", dict(options.timeout))
+    apply_settings(options)
     request = resolve_request(options)
     logger.trace(f"run: {request.kind} request, wipe={options.wipe}")
     work_tree = os.getcwd()
@@ -293,16 +292,29 @@ def run(options: RunOptions) -> int:
     only = resolve_only(options.only, request.kind)
     inplace = request.kind == "viewpaths"
     logger.trace(f"run: only={only} inplace={inplace} view={options.view}")
-    session = Engine(workspace).run(specs, inplace=inplace, only=only, view_t=options.view)
+    run_request = RunRequest(
+        command=command,
+        options=request_record(options),
+        workers=options.workers,
+        fail_fast=options.fail_fast,
+        empty_ok=options.empty_ok,
+        script_args=list(options.script_args),
+    )
+    session = Engine(workspace).run(
+        specs, inplace=inplace, only=only, view_t=options.view, request=run_request
+    )
     return session.returncode
 
 
-def run_batch(spec_ids: list[str], session: str, workspace: Workspace) -> int:
+def run_batch(
+    spec_ids: list[str], session: str, workspace: Workspace, *, workers: int | None = None
+) -> int:
     """Run exactly the specs *spec_ids* in *workspace*'s existing *session*.
 
-    What ``canary hpc exec`` runs for one batch of a session.  The specs' upstreams load
-    (they are in the session) but are masked: they ran, or run, elsewhere.  Every spec
-    runs (``only="all"``).  Returns the session's exit code.
+    What ``canary hpc exec`` runs for one batch of a session, with at most *workers* jobs
+    at a time.  The specs' upstreams load (they are in the session) but are masked: they
+    ran, or run, elsewhere.  Every spec runs (``only="all"``).  Returns the session's exit
+    code.
     """
     batch = set(spec_ids)
     specs = workspace.db.load_specs(ids=spec_ids, include_upstreams=True)
@@ -313,4 +325,16 @@ def run_batch(spec_ids: list[str], session: str, workspace: Workspace) -> int:
     logger.trace(f"run_batch: session {session}, {len(batch)} job(s), {n} masked upstream(s)")
     view_cfg = config.get("workspace:view")
     view = ViewSettings(**view_cfg) if view_cfg else ViewSettings.default()
-    return Engine(workspace).run(specs, session=session, view_t=view, only="all").returncode
+    request = RunRequest(workers=workers)
+    engine = Engine(workspace)
+    return engine.run(specs, session=session, view_t=view, only="all", request=request).returncode
+
+
+def apply_settings(options: RunOptions) -> None:
+    """Set the settings *options* gives for this run."""
+    if options.timeout:
+        config.set("timeout", dict(options.timeout))
+    if options.console_style:
+        config.set("console_style", dict(options.console_style))
+    if options.copy_all_resources:
+        config.set("copy_all_resources", True)

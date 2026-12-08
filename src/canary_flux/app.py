@@ -71,7 +71,7 @@ def run(options: FluxRunOptions) -> int:
         allocation_queue_timeout(),
         allocation_time_limit(),
     )
-    return run_session(options)
+    return run_session(options, command="flux")
 
 
 def exec_job(spec_id: str, session: str) -> int:

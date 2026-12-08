@@ -104,9 +104,16 @@ those fields:
 * ``request_model(cls)`` gives the API its pydantic request model, which
   rejects unknown keys. Fields declared with ``api=False``, such as ``-w``
   (wipe), are left out.
-* ``install(options)`` writes the fields into ``config.options``. The engine
-  and plugins then read them with ``config.getoption(dest)``, whichever
-  interface supplied them.
+* ``app.run`` passes what one run asks for (``workers``, ``fail_fast``,
+  ``empty_ok``, ``script_args``, and the command and options ``session.lock``
+  records) to ``Engine.run`` in a :class:`~_canary.engine.engine.RunRequest`. The
+  runner gets ``workers`` and ``fail_fast``, and each job its ``script_args``.
+  Options that are settings, likely kept from run to run (``--timeout``,
+  ``--style``, ``--copy-all-resources``), set their configuration keys for the run
+  (``timeout``, ``console_style``, ``copy_all_resources``), which every process of
+  the session reads. Core never reads an option with ``config.getoption``. A
+  plugin reads the options it registered that way, and ``install(options)`` makes
+  a plugin command's own fields available to it.
 
 Before any operation, an interface sets canary up with ``app.bootstrap(BootstrapOptions)``
 (:mod:`_canary.app.lifecycle`): the directory, the workspace directory, the plugins, the

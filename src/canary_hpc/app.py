@@ -9,7 +9,6 @@ into batches and runs them through the scheduler, then runs the session as ``can
 does (:func:`_canary.app.run.run`).
 """
 
-import dataclasses
 import os
 from dataclasses import dataclass
 from typing import Any
@@ -100,8 +99,8 @@ def run(options: HPCRunOptions) -> int:
     CanaryHPCBatchSpec.validate_and_set_defaults(options.hpc_batchspec)
     if (n := options.hpc_batch_workers) is not None and n > cpu_count():
         logger.warning(f"--batch-workers={n} > cpu_count={cpu_count()}")
-    style = {"live_columns": LIVE_COLUMNS, **options.console_style}
-    options = dataclasses.replace(options, console_style=style)
+    if not canary.config.get("console_style:live_columns"):
+        canary.config.set("console_style:live_columns", LIVE_COLUMNS)
     install(options)
     logger.trace(
         f"hpc run: backend={backend} batchspec={options.hpc_batchspec} "
@@ -111,4 +110,4 @@ def run(options: HPCRunOptions) -> int:
     canary.config.set("hpc:exec_prefix", canary.config.pop("exec_prefix", None))
     conductor = CanaryHPCConductor(backend=backend)
     conductor.register(canary.config.pluginmanager)
-    return run_session(options)
+    return run_session(options, command="hpc")

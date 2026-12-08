@@ -45,7 +45,7 @@ class DistributedPoolExecutor:
         canary.logging.add_handler(canary.logging.json_file_handler(f))
         logger.trace(f"dist exec: batch {self.batch[:7]} session {self.session}")
         logger.info(f"Selected {n} {canary.string.pluralize('test', n)} from batch {self.batch}")
-        return run_batch(self.jobs, self.session, workspace)
+        return run_batch(self.jobs, self.session, workspace, workers=args.workers)
 
     @staticmethod
     def setup_parser(parser: canary.Parser) -> None:

@@ -26,6 +26,7 @@ if typing.TYPE_CHECKING:
     set = _config.set
     pop = _config.pop
     data = _config.data
+    bootstrap = _config.bootstrap
     file = _config.file
     save = _config.save
     snapshot = _config.snapshot
@@ -36,6 +37,13 @@ def ensure_loaded() -> None:
     global _config
     if _config is None:
         _config = Config.factory()
+
+
+def set_bootstrap(options: dict[str, typing.Any]) -> None:
+    """Keep *options*, those canary was set up with, for the code that reads them."""
+    ensure_loaded()
+    assert _config is not None
+    _config.bootstrap = options
 
 
 def set_options(options: typing.Any) -> None:
@@ -51,22 +59,20 @@ def load_snapshot(snapshot: dict[str, typing.Any]) -> None:
     _config = Config.from_snapshot(snapshot)
 
 
-def get_timeout_option(name: str, default: float | None = None) -> float | None:
+def get_timeout(name: str, default: float | None = None) -> float | None:
+    """The ``timeout:<name>`` setting, which ``--timeout name=T`` sets for a run."""
     ensure_loaded()
     assert _config is not None
-    timeouts = _config.getoption("timeout") or {}
-    return timeouts.get(name, default)
+    value = _config.get(f"timeout:{name}")
+    return default if value is None else float(value)
+
+
+#: The former name of :func:`get_timeout`.
+get_timeout_option = get_timeout
 
 
 def timeout_multiplier() -> float:
-    ensure_loaded()
-    assert _config is not None
-    if cli_timeouts := _config.getoption("timeout"):
-        if t := cli_timeouts.get("multiplier"):
-            return float(t)
-    if t := _config.get("timeout:multiplier"):
-        return float(t)
-    return 1.0
+    return get_timeout("multiplier") or 1.0
 
 
 def __getattr__(name: str) -> typing.Any:

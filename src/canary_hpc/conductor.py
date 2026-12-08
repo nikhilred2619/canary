@@ -519,9 +519,11 @@ class CanaryHPCConductor:
         queue = ResourceQueue(global_lock, resource_pool=self.rpool)
         queue.put(*batches.values())  # type: ignore
         executor = BatchExecutor()
-        max_workers = canary.config.getoption("workers") or 10
+        max_workers = runner.workers or 10
         logger.trace(f"hpc: submitting {len(batches)} batch(es), at most {max_workers} at a time")
-        with HPCResourceQueueExecutor(queue, executor, max_workers=max_workers) as ex:
+        with HPCResourceQueueExecutor(
+            queue, executor, max_workers=max_workers, fail_fast=runner.fail_fast
+        ) as ex:
             ex.add_listener(self._make_batch_result_listener(runner.context.record))
             ex.run(backend=self.backend.name)
 

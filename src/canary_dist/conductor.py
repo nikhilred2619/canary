@@ -125,10 +125,12 @@ class DistributedPoolConductor:
             raise
 
         executor = DistExecutor()
-        max_workers = canary.config.getoption("workers") or -1
+        max_workers = runner.workers or -1
         logger.trace(f"dist: dispatching {len(batches)} batch(es), max_workers={max_workers}")
 
-        with ResourceQueueExecutor(queue, executor, max_workers=max_workers) as ex:
+        with ResourceQueueExecutor(
+            queue, executor, max_workers=max_workers, fail_fast=runner.fail_fast
+        ) as ex:
             ex.run(backend=self.backend.name)
 
         return True

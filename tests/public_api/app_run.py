@@ -11,6 +11,8 @@ pathspec into a spec set, apply filters, pick the rerun strategy, execute -- to
 cannot quietly move orchestration back into an interface.
 """
 
+import json
+
 import pytest
 
 import canary
@@ -49,17 +51,23 @@ def test_run_reports_every_unresolved_item(tmp_path, monkeypatch):
             app.run(RunOptions(pathspec=["nowhere", "elsewhere"]))
 
 
-def test_run_makes_its_options_what_getoption_answers(tmp_path, monkeypatch):
-    """Plugins and the engine read run options with ``config.getoption``."""
+def test_run_sets_its_settings_and_records_its_request(tmp_path, monkeypatch):
+    """Options that are settings set them for the run; session.lock records the request."""
     monkeypatch.chdir(tmp_path)
     (tmp_path / "a.pyt").write_text(PYT_BODY)
 
     with canary.config.override():
-        options = RunOptions(pathspec=["."], workers=1, timeout={"session": 600.0})
+        options = RunOptions(
+            pathspec=["."], workers=1, timeout={"session": 600.0}, console_style={"name": "long"}
+        )
         assert app.run(options) == 0
-        assert canary.config.getoption("workers") == 1
-        assert canary.config.getoption("timeout") == {"session": 600.0}
-        assert canary.config.get("run:timeout:session") == 600.0
+        assert canary.config.get_timeout("session") == 600.0
+        assert canary.config.get("console_style") == {"name": "long", "live": True}
+        assert canary.config.getoption("workers") is None  # an argument, not an option
+    (session,) = (tmp_path / ".canary" / "sessions").iterdir()
+    request = json.loads((session / "session.lock").read_text())["request"]
+    assert request["command"] == "run"
+    assert request["workers"] == 1
 
 
 def test_wipe_requires_scanpaths(tmp_path, monkeypatch):

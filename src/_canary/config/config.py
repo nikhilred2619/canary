@@ -87,6 +87,8 @@ def default_config_values() -> dict[str, Any]:
             "queue": 4.0 * 60.0 * 60.0,
         },
         "cache": {"dir": None},
+        "console_style": {"name": "short", "live": True},
+        "copy_all_resources": False,
         "scratch": {},
         "paths": {"remap": []},
         "system": {
@@ -108,6 +110,8 @@ class Config:
         self.resource_manager: ResourceManager = ResourceManager(self)
         self.data: dict[str, Any] = {}
         self.options: argparse.Namespace = argparse.Namespace()
+        #: The options canary was set up with (``app.bootstrap``), as plain data.
+        self.bootstrap: dict[str, Any] = {}
         self.session_plugins: list[dict[str, str]] = []
         #: The file this configuration was saved to or loaded from: a session's or a batch's
         #: ``config.json``, which the jobs it runs load.
@@ -179,6 +183,11 @@ class Config:
         self.invocation_dir = snapshot["invocation_dir"]
         self._restore_sys_path(snapshot.get("sys_path", []))
         self.options = argparse.Namespace(**snapshot["options"])
+        if "bootstrap" in snapshot:
+            self.bootstrap = dict(snapshot["bootstrap"])
+        else:  # written by an earlier canary, which kept them with the options
+            options = snapshot["options"]
+            self.bootstrap = {k: options.get(k) for k in ("canary_dir", "config_mods")}
         self.data.clear()
         self.data.update(snapshot["data"])
         self.file = snapshot.get("file")
@@ -270,6 +279,7 @@ class Config:
         snapshot: dict[str, Any] = {
             "invocation_dir": str(self.invocation_dir),
             "options": vars(self.options),
+            "bootstrap": self.bootstrap,
             "data": self.data,
             "resource_manager": resource_manager,
             "sys_path": self._snapshot_sys_path(),
@@ -425,6 +435,9 @@ class Config:
         )
         if t := getattr(args, "timeout", None):
             self.set("timeout", {key: float(val) for key, val in t.items()})
+        self.bootstrap.update(
+            canary_dir=getattr(args, "canary_dir", None), config_mods=args.config_mods
+        )
         self.options = args
 
     def apply_main_options(
