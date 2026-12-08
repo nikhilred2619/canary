@@ -375,6 +375,11 @@ registered ``trylast`` so plugins may override how a job is executed.  Return
 **canary_runtest_finish**: Post-processing after test execution (``firstresult=False``)
 
 Called inside the job's working directory after the job command finishes.
+It is called for every job whose setup was attempted: a job whose
+``canary_runteststart`` raised (``BROKEN``) or whose ``canary_runtest`` raised
+(``ERROR``) too, so an implementation can clean up or take mitigation steps.  It
+must tolerate missing outputs; if it raises, the job keeps its outcome (a passing
+job becomes ``PASS_WITH_ERRORS``) and the failure is added to its reason.
 Every registered implementation fires — this is a broadcast hook, not
 first-result.  The built-in default (``tryfirst``) calls ``case.finish()`` and
 saves the job first; plugin implementations run afterwards.  Use

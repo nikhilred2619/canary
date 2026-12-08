@@ -683,13 +683,21 @@ def canary_runtest_finish(case: "Job") -> None:
     implementations then run (e.g. capturing the environment or post-processing
     results).
 
+    It fires for every job whose ``canary_runteststart`` was attempted: a job whose
+    setup raised (``BROKEN``) or whose ``canary_runtest`` raised (``ERROR``) too, so
+    an implementation can clean up after setup or take mitigation steps.  It must
+    tolerate missing outputs.  An implementation that raises does not change the
+    job's outcome, except that a job that passed becomes ``PASS_WITH_ERRORS``; the
+    failure is added to the job's reason.
+
     Args:
         The test case.
 
     Note:
-      Every implementation runs with ``cwd`` set to ``case.workspace.dir``,
-      so relative paths (e.g. output files written by the test) resolve
-      correctly without needing to reference ``case.workspace.dir`` explicitly.
+      Every implementation runs with ``cwd`` set to ``case.workspace.dir`` (when
+      it exists), so relative paths (e.g. output files written by the test)
+      resolve correctly without needing to reference ``case.workspace.dir``
+      explicitly.
     """
 
 

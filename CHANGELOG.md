@@ -1,6 +1,6 @@
 # Changelog
 
-## 26.12.8: resource-pool configuration, session config.json
+## 26.12.8: resource-pool configuration, session config.json, finish hooks after failures
 
 Breaking changes:
 
@@ -23,6 +23,10 @@ Other changes:
   it in `CANARYCFGFILE` instead of the whole configuration in `CANARYCFG64`.  An HPC
   batch's `config.json` is a layer over the session's that sets only the batch's pool,
   instead of a full copy.
+- **`canary_runtest_finish` runs for a job whose setup or run raised.**  A job whose
+  `canary_runteststart` raised (BROKEN) or whose `canary_runtest` raised (ERROR) skipped
+  its finish hooks, so they could not clean up or take mitigation steps.  The job keeps
+  its outcome and reason; a finish-hook failure is added to the reason.
 
 ## 26.12.7: rerunning a results directory, jobs after a blocked dependency, ctest compatibility, rc files, TUI logs, server inbox and signals, overlapping dependencies, smaller lock files, utility fixes, cli fixes, --snapshot-inputs deprecated, vvtest options on reruns, configuration fixes, history and resource-pool settings
 

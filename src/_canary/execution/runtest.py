@@ -47,6 +47,7 @@ import threading
 import time
 import traceback
 from contextlib import contextmanager
+from contextlib import nullcontext
 from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import Any
@@ -333,46 +334,49 @@ class JobExecutor:
             # the workspace and calls case.setup(); it then chdirs into the
             # workspace so that all subsequent (user) hookimpls run with cwd
             # = case.workspace.dir.  JobExecutor restores the cwd afterwards.
+            set_up = False
             _pre_start_cwd = Path.cwd()
             try:
                 logger.debug("canary_runteststart: begin [%s]", job.id[:7])
                 pm.canary_runteststart(case=job)
                 logger.debug("canary_runteststart: end   [%s]", job.id[:7])
+                set_up = True
             except Exception as e:
                 mark_broken("Test setup", e)
-                return
             finally:
                 os.chdir(_pre_start_cwd)
 
-            # Actual test runtime begins here.
-            started_at = time.time()
-            job.timekeeper.start(at=started_at)
-            started = True
-            queue.put({"event": "job_started", "timestamp": started_at})
+            if set_up:
+                # Actual test runtime begins here.
+                started_at = time.time()
+                job.timekeeper.start(at=started_at)
+                started = True
+                queue.put({"event": "job_started", "timestamp": started_at})
 
-            try:
-                logger.debug("canary_runtest: begin [%s]", job.id[:7])
-                pm.canary_runtest(case=job)
-                logger.debug("canary_runtest: end   [%s]", job.id[:7])
-            except Exception as e:
-                # Job.run() normally catches user-test exceptions and sets status.
-                # If an exception escapes the hook layer, treat it as an execution
-                # infrastructure error unless the job already set a terminal status.
-                if job.status.is_unset():
-                    job.set_status(
-                        outcome="ERROR",
-                        reason=f"Test execution failed: {e.__class__.__name__}: {e}",
-                    )
-                return
-            finally:
-                stopped_at = time.time()
-                job.timekeeper.stop(at=stopped_at)
-                stopped = True
-                queue.put({"event": "job_stopped", "timestamp": stopped_at})
+                try:
+                    logger.debug("canary_runtest: begin [%s]", job.id[:7])
+                    pm.canary_runtest(case=job)
+                    logger.debug("canary_runtest: end   [%s]", job.id[:7])
+                except Exception as e:
+                    # Job.run() normally catches user-test exceptions and sets status.
+                    # If an exception escapes the hook layer, treat it as an execution
+                    # infrastructure error unless the job already set a terminal status.
+                    if job.status.is_unset():
+                        job.set_status(
+                            outcome="ERROR",
+                            reason=f"Test execution failed: {e.__class__.__name__}: {e}",
+                        )
+                finally:
+                    stopped_at = time.time()
+                    job.timekeeper.stop(at=stopped_at)
+                    stopped = True
+                    queue.put({"event": "job_stopped", "timestamp": stopped_at})
 
+            # Finish hooks run for every job whose setup was attempted, a broken or
+            # errored one too: they may clean up after setup or take mitigation steps.
             try:
                 logger.debug("canary_runtest_finish: begin [%s]", job.id[:7])
-                with job.workspace.enter():
+                with job.workspace.enter() if job.workspace.exists() else nullcontext():
                     pm.canary_runtest_finish(case=job)
                 logger.debug("canary_runtest_finish: end   [%s]", job.id[:7])
             except Exception as e:
