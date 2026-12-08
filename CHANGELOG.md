@@ -1,7 +1,21 @@
 # Changelog
 
-## 26.12.7: rerunning a results directory, jobs after a blocked dependency, ctest compatibility, rc files, TUI logs, server inbox and signals, overlapping dependencies, smaller lock files, utility fixes, cli fixes
+## 26.12.7: rerunning a results directory, jobs after a blocked dependency, ctest compatibility, rc files, TUI logs, server inbox and signals, overlapping dependencies, smaller lock files, utility fixes, cli fixes, --snapshot-inputs deprecated, vvtest options on reruns
 
+Breaking changes:
+
+- **`canary run --snapshot-inputs` is deprecated and does nothing.**  It copied each job's
+  inputs into the job's `.canary/inputs`; it now warns and copies nothing, and
+  `canary query --missing-inputs` names a copy only for jobs run with it before.  Remove
+  the option.
+
+Other changes:
+
+- **A VVT test sees the `-o` options it was generated with on every run.**  A rerun that
+  did not repeat `-o` (`canary run JOB_ID`, or a rerun of the default tag) gave
+  `vvtest_util.OPTIONS` as `[]`, although the job's spec was generated with the options.
+  `OPTIONS` now holds the options its generation used, the ones in the job's id; an
+  option that no `#VVT` directive tests is no longer in it.
 - **`canary run TestResults/<dir>` reruns the jobs under `<dir>`.**  It reported
   `no jobs to run` for any directory of the results view: only the exact path of a test
   file selected anything.  `canary rebaseline` and `canary runhook` given a results

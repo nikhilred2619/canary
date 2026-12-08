@@ -123,10 +123,10 @@ def delete_sources(root: Path) -> None:
             shutil.rmtree(item) if item.is_dir() else item.unlink()
 
 
-def test_inputs_of_a_moved_workspace_point_at_their_snapshots(tmp_path):
+def test_inputs_of_a_moved_workspace_are_looked_for_where_they_moved(tmp_path):
     old, new = tmp_path / "old", tmp_path / "new"
     make_inputs_tree(old)
-    run = canary(old, "run", "-w", "--snapshot-inputs", "all", ".")
+    run = canary(old, "run", "-w", ".")
     assert run.returncode == 0, run.stdout + run.stderr
     shutil.move(old, new)
     assert json.loads(canary(new, "query", "job", "t", "--missing-inputs").stdout) == []
@@ -139,13 +139,19 @@ def test_inputs_of_a_moved_workspace_point_at_their_snapshots(tmp_path):
     for item in missing:
         assert item["recorded_source"].startswith(str(old))
         assert item["source"].startswith(str(new)), item  # moved with the workspace
-        assert Path(item["snapshot"]).exists(), item
-    assert Path(by_dest["a_data.txt"]["snapshot"]).read_text() == "a\n"
-    assert Path(by_dest["b_data.txt"]["snapshot"]).read_text() == "b\n"
-    assert (Path(by_dest["tree"]["snapshot"]) / "x.txt").read_text() == "x\n"
+        assert item["snapshot"] is None
 
     session = json.loads(canary(new, "query", "session", "latest", "--missing-inputs").stdout)
     assert {(item["name"], item["dest"]) for item in session} == {("t", dest) for dest in by_dest}
+
+
+def test_snapshot_inputs_is_accepted_and_warns_that_it_does_nothing(tmp_path):
+    root = tmp_path / "ws"
+    make_inputs_tree(root)
+    run = canary(root, "run", "-w", "--snapshot-inputs", "all", ".")
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert "--snapshot-inputs=all is deprecated and does nothing" in run.stdout + run.stderr
+    assert not list(root.glob("TestResults/**/.canary/inputs"))
 
 
 def test_source_outside_the_workspace_moves_by_a_remap_rule(tmp_path):

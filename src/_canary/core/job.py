@@ -12,7 +12,6 @@ import json as rawjson
 import math
 import numbers
 import os
-import shutil
 import traceback
 import uuid
 from abc import ABC
@@ -212,8 +211,6 @@ class Measurements:
 #: Set in a job's environment: its lock file, id and session (``canary annotate`` reads them).
 LOCKFILE_ENV = "CANARY_LOCKFILE"
 SESSIONS_DIR_ENV = "CANARY_SESSIONS_DIR"
-#: Largest input (file or directory, in bytes) ``--snapshot-inputs=small`` copies.
-SNAPSHOT_SMALL_LIMIT = 1_000_000
 JOB_ID_ENV = "CANARY_JOB_ID"
 SESSION_ENV = "CANARY_SESSION"
 
@@ -886,7 +883,6 @@ class Job(BaseJob):
         self.workspace.remove(missing_ok=True)
         self.create_workspace()
         copy_all_resources: bool = config.getoption("copy_all_resources", False)
-        snapshot_inputs: str = config.getoption("snapshot_inputs", "none") or "none"
         input_inventory: list[dict[str, Any]] = []
         prefix = datetime.datetime.now().strftime("%Y-%m-%d-%H:%M:%S.%f")
         with open(self.workspace.joinpath(self.stdout), "a") as file:
@@ -922,12 +918,6 @@ class Job(BaseJob):
                 input_inventory.append(
                     _input_record(self.spec.file.parent / b.dst, str(b.src), "baseline")
                 )
-        if snapshot_inputs != "none":
-            limit = SNAPSHOT_SMALL_LIMIT if snapshot_inputs == "small" else None
-            for item in input_inventory:
-                snapshot = Path(".canary/inputs") / item["dest"]
-                if _snapshot(Path(item["source"]), self.workspace.dir / snapshot, limit=limit):
-                    item["snapshot"] = str(snapshot)
         self.add_measurement("inputs", input_inventory, replace=True)
 
     def run(self) -> None:
@@ -1216,27 +1206,8 @@ def _input_record(src: Path, dest: str, kind: str) -> dict[str, Any]:
         "kind": kind,
         "size": src.stat().st_size if is_file else _tree_size(src) if src.is_dir() else None,
         "sha256": hashlib.sha256(src.read_bytes()).hexdigest() if is_file else None,
-        "snapshot": None,
     }
 
 
 def _tree_size(path: Path) -> int:
     return sum(p.stat().st_size for p in path.rglob("*") if p.is_file())
-
-
-def _snapshot(src: Path, target: Path, *, limit: int | None) -> bool:
-    """Copy *src* (a file or directory) to *target* unless it is larger than *limit* bytes."""
-    if src.is_file():
-        size = src.stat().st_size
-    elif src.is_dir():
-        size = _tree_size(src)
-    else:
-        return False
-    if limit is not None and size > limit:
-        return False
-    target.parent.mkdir(parents=True, exist_ok=True)
-    if src.is_dir():
-        shutil.copytree(src, target, dirs_exist_ok=True)
-    else:
-        shutil.copyfile(src, target)
-    return True

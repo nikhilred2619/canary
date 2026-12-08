@@ -314,8 +314,7 @@ class FluxDirectExecutor:
             else EventReporter(self)
         )
         self.add_listener(self._record_on_finish)
-        backend_name = canary.config.getoption("flux_backend") or "flux"
-        backend = hpc_connect.get_backend(backend_name)
+        backend = hpc_connect.get_backend("flux")
         submitter = backend.submission_manager()
 
         for flux_job in self.flux_jobs.values():

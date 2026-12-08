@@ -68,7 +68,7 @@ def test_resource_pool_fill_uses_fake_hpc_connect(monkeypatch):
 
     monkeypatch.setitem(__import__("sys").modules, "hpc_connect", fake_hpc_connect)
 
-    config = FakeConfig({"flux_direct_run": True, "flux_exec": False, "flux_backend": "flux"})
+    config = FakeConfig({"flux_direct_run": True, "flux_exec": False})
 
     pool = canary_flux.canary_resource_pool_fill(cast(Any, config))
 

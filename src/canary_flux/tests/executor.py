@@ -167,12 +167,7 @@ def test_reporter_queue_tracks_states():
 
 class FakeConfig:
     def __init__(self):
-        self.values = {
-            "flux_max_submitted": 0,
-            "flux_backend": "flux",
-            "flux_time_limit": 100,
-            "flux_submit_args": None,
-        }
+        self.values = {"flux_max_submitted": 0, "flux_time_limit": 100, "flux_submit_args": None}
 
     def getoption(self, name, default=None):
         return self.values.get(name, default)

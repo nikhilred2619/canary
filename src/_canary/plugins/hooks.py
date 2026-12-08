@@ -152,14 +152,13 @@ def add_archive_options(parser: Parser) -> None:
         help="Archive job artifacts to a tgz archive by this name",
     )
     parser.add_argument(
-        "--snapshot-inputs",
-        metavar="MODE",
-        dest="snapshot_inputs",
-        choices=("none", "small", "all"),
-        default="none",
-        command="run",
-        help="Snapshot staged job inputs into .canary/inputs (none, small, all)",
+        "--snapshot-inputs", type=_deprecated_snapshot_inputs, command="run", help=argparse.SUPPRESS
     )
+
+
+def _deprecated_snapshot_inputs(arg: str) -> str:
+    logger.warning(f"--snapshot-inputs={arg} is deprecated and does nothing; remove it")
+    return arg
 
 
 @hookimpl(specname="canary_sessionfinish")

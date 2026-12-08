@@ -44,8 +44,8 @@ Useful job-focused options include:
 
 - ``--all-runs`` to show historical runs of the same job across sessions
 - ``--blockers`` to explain which dependency failures prevented the job from running
-- ``--missing-inputs`` to list the inputs whose source is gone, with their snapshots
-  (see :ref:`moving-a-workspace`)
+- ``--missing-inputs`` to list the inputs whose source is gone (see
+  :ref:`moving-a-workspace`)
 - ``--list`` to discover which child fields are available at the selected path
 
 Shortcut form:
@@ -154,9 +154,7 @@ with it, canary moves them too.  Otherwise, say where they went in the workspace
    }
 
 ``canary location -i`` and ``-s`` (``--remap none`` shows paths as recorded) and
-``--missing-inputs`` use these rules.  Run with ``--snapshot-inputs=small`` (or ``all``)
-to keep a copy of each input in the job's ``.canary/inputs``; ``--missing-inputs`` names
-the copy of each input whose source is gone.
+``--missing-inputs`` use these rules.
 
 Capabilities and skill shortcuts
 --------------------------------
