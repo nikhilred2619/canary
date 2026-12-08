@@ -300,7 +300,7 @@ Nested Execution Examples
 .. code-block:: console
 
    # Nested execution with timeouts
-   canary hpc run --backend=slurm --timeout queue=30m,run=2h ./basic
+   canary hpc run --backend=slurm --timeout queue=30m --timeout session=2h ./basic
 
 Nested Execution Limitations
 ----------------------------

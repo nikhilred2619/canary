@@ -152,18 +152,18 @@ Timeout Management
 The Flux extension manages several timeout types:
 
 **Queue Timeout**:
-- ``--timeout type=queue,T`` or default 1200 seconds
+- ``--timeout queue=T`` or default 1200 seconds
 - Maximum time to wait for Flux allocation to be granted
 - Also applies to individual job submission wait time
 
 **Allocation Timeout**:
-- ``--timeout type=allocation,T`` or default 3600 seconds
+- ``--timeout allocation=T`` or default 3600 seconds
 - Walltime requested for outer Flux allocation
 - Converted to minutes for ``--time-limit`` argument
 - Can be specified via ``--alloc-arg="--time-limit=..."``
 
 **Session Timeout**:
-- ``--timeout type=session,T`` as fallback
+- ``--timeout session=T`` as fallback
 - Used if no allocation timeout specified
 - Provides default walltime for allocation
 

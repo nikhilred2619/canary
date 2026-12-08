@@ -18,7 +18,7 @@ Queue Timeout
 **Purpose**: Limit time waiting for Flux allocation or job submission
 
 **Configuration**:
-- Command line: ``--timeout type=queue,T``
+- Command line: ``--timeout queue=T``
 - Default: 1200 seconds (20 minutes)
 - Environment: No direct environment variable
 
@@ -47,7 +47,7 @@ Allocation Timeout
 **Purpose**: Set walltime for outer Flux allocation
 
 **Configuration**:
-- Command line: ``--timeout type=allocation,T``
+- Command line: ``--timeout allocation=T``
 - Default: 3600 seconds (1 hour)
 - Can also use ``--alloc-arg="--time-limit=..."``
 - Falls back to session timeout if not specified
@@ -77,7 +77,7 @@ Session Timeout
 **Purpose**: Fallback timeout for allocation walltime
 
 **Configuration**:
-- Command line: ``--timeout type=session,T``
+- Command line: ``--timeout session=T``
 - Used only if allocation timeout not specified
 - No default (only used as fallback)
 
@@ -128,7 +128,7 @@ Command-Line Syntax
 
 Timeouts are configured using the ``--timeout`` option with type-value pairs:
 
-**Syntax**: ``--timeout type=T[type=T...]``
+**Syntax**: ``--timeout type=T``, once for each type
 
 **Type Values**:
 - ``queue``: Queue timeout in seconds or time string
@@ -148,10 +148,7 @@ Timeouts are configured using the ``--timeout`` option with type-value pairs:
    # Single timeout
    canary flux run --timeout queue=30m ./basic
 
-   # Multiple timeouts (comma-separated)
-   canary flux run --timeout queue=30m,allocation=2h ./basic
-
-   # Multiple timeouts (space-separated)
+   # Multiple timeouts
    canary flux run --timeout queue=30m --timeout allocation=2h ./basic
 
 Timeout Resolution
@@ -160,13 +157,13 @@ Timeout Resolution
 The Flux extension resolves timeouts through a priority-based system:
 
 **Allocation Timeout Resolution**:
-1. Explicit ``--timeout type=allocation,T`` (highest priority)
+1. Explicit ``--timeout allocation=T`` (highest priority)
 2. ``--alloc-arg="--time-limit=..."`` parsed for time limit
-3. ``--timeout type=session,T`` (fallback)
+3. ``--timeout session=T`` (fallback)
 4. Default: 3600 seconds (lowest priority)
 
 **Queue Timeout Resolution**:
-1. Explicit ``--timeout type=queue,T``
+1. Explicit ``--timeout queue=T``
 2. Default: 1200 seconds
 
 **Job Timeout Resolution**:
@@ -346,7 +343,7 @@ Basic Timeout Configuration
 
    # Set queue and allocation timeouts
    canary flux run \
-     --timeout queue=30m,allocation=4h \
+     --timeout queue=30m --timeout allocation=4h \
      ./basic
 
 Advanced Timeout Configuration
@@ -367,12 +364,12 @@ Timeout for Different Workloads
 
    # Short timeouts for quick tests
    canary flux run \
-     --timeout queue=10m,allocation=1h \
+     --timeout queue=10m --timeout allocation=1h \
      ./unit-tests
 
    # Long timeouts for integration tests
    canary flux run \
-     --timeout queue=1h,allocation=8h \
+     --timeout queue=1h --timeout allocation=8h \
      ./integration-tests
 
 Timeout Troubleshooting

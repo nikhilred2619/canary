@@ -48,7 +48,7 @@ Examples:
    canary hpc run --backend=slurm ./tests
    canary hpc run --backend=slurm --batch-spec=duration=30m ./tests
    canary hpc run --backend=slurm --submit-arg="-A myacct,-q debug" ./tests
-   canary hpc run --backend=slurm --timeout queue=30m,run=2h ./tests
+   canary hpc run --backend=slurm --timeout queue=30m --timeout session=2h ./tests
 
 canary hpc info
 ---------------

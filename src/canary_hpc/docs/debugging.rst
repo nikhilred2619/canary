@@ -129,10 +129,10 @@ Timeout Issues
 .. code-block:: console
 
    # Test with shorter timeouts
-   canary hpc run --backend=slurm --timeout queue=5m,run=10m ./basic
+   canary hpc run --backend=slurm --timeout queue=5m --timeout session=10m ./basic
 
    # Monitor timeout behavior
-   canary -v hpc run --backend=slurm --timeout queue=30m,run=2h ./basic
+   canary -v hpc run --backend=slurm --timeout queue=30m --timeout session=2h ./basic
 
 Status and Failure Issues
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

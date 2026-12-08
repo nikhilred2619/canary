@@ -119,6 +119,11 @@ Other changes:
   that never started are now `CANCELLED` and running jobs `TIMEOUT`, each with a reason
   naming the session timeout, and a job's `testcase.lock` agrees with the results
   database instead of saying it was interrupted.
+- **A duration with text between its units is an error.**  `30m,run=2h` was read as
+  2h30m, skipping everything between the first and last unit, so
+  `--timeout queue=30m,run=2h` set the queue timeout to 2h30m and dropped `run`.  Units
+  may be separated only by whitespace (`1h 30m`); give each timeout its own `--timeout`.
+  The canary_hpc and canary_flux docs used the comma form and now do not.
 - **The request server can be started from Python:**
   `_canary.service.fs.server.serve(BootstrapOptions(...), accept_single_user=True)` sets
   canary up, serves the workspace as `canary server start` does and shuts canary down.

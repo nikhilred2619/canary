@@ -201,6 +201,9 @@ class Duration:
             raise DurationError("Invalid duration {}".format(original))
         if matches[0].start() != 0 or matches[-1].end() != len(duration):
             raise DurationError("Extra chars at start or end of duration {}".format(original))
+        for before, after in zip(matches, matches[1:]):
+            if duration[before.end() : after.start()].strip():
+                raise DurationError("Invalid duration {}".format(original))
 
         total = 0.0
         for match in matches:

@@ -48,7 +48,7 @@ Examples:
    canary flux run --nodes 4 ./tests
    canary flux run --alloc-arg="--time-limit=60" ./tests
    canary flux run --submit-arg="--queue=debug" ./tests
-   canary flux run --timeout queue=30m,allocation=2h ./tests
+   canary flux run --timeout queue=30m --timeout allocation=2h ./tests
    canary flux run --workers 8 ./tests
 
 canary flux exec
