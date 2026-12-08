@@ -47,10 +47,18 @@ def set_bootstrap(options: dict[str, typing.Any]) -> None:
 
 
 def set_options(options: typing.Any) -> None:
-    """Make *options*, an object with an attribute per option, what ``getoption`` answers."""
+    """Make *options*, the parsed command line, what ``getoption`` answers."""
     ensure_loaded()
     assert _config is not None
     _config.options = options
+
+
+def set_operation(options: typing.Mapping[str, typing.Any]) -> None:
+    """Make *options*, the running operation's by field name, what ``getoption`` answers
+    first."""
+    ensure_loaded()
+    assert _config is not None
+    _config.operation = dict(options)
 
 
 def load_snapshot(snapshot: dict[str, typing.Any]) -> None:

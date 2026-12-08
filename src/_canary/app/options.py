@@ -41,12 +41,14 @@ def description(cls: Any, name: str) -> str | None:
 
 
 def install(options: Any) -> None:
-    """Make the fields of the dataclass *options* what ``config.getoption`` answers.
+    """Make the fields of the dataclass *options*, the running operation's, what
+    ``config.getoption`` answers first.
 
-    For a plugin command whose plugin reads its own options with ``config.getoption``.
+    For a plugin command (``canary hpc run``, ...) whose plugin reads its options with
+    ``config.getoption`` where no command line was parsed (the API); canary's own code
+    takes its options as arguments.
     """
-    for f in dataclasses.fields(options):
-        setattr(config.options, f.name, getattr(options, f.name))
+    config.set_operation({f.name: getattr(options, f.name) for f in dataclasses.fields(options)})
 
 
 def request_record(options: Any) -> dict[str, Any]:

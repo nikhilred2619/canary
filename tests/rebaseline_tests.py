@@ -484,8 +484,8 @@ def test_rebaseline_empty_target_list_selects_nothing(monkeypatch, tmp_path):
 
 
 def test_rebaseline_cli_accepts_multiple_targets_and_defaults_to_cwd(monkeypatch):
-    from _canary.api.work import parser
     from _canary.cli import rebaseline as cli_rebaseline
+    from _canary.testing import cli_parser as parser
 
     seen: list = []
     # Patch the ``app`` object the CLI module actually holds.  A dotted-string

@@ -23,6 +23,7 @@ from typing import Iterable
 from . import config as _config_module
 
 if TYPE_CHECKING:
+    from .config.argparsing import Parser
     from .core.job import Job
     from .core.jobspec import JobSpec
 
@@ -121,6 +122,17 @@ class CanaryCommand:
         if check:
             cp.check_returncode()
         return cp
+
+
+def cli_parser() -> "Parser":
+    """Canary's command-line parser, with every loaded plugin's commands and options."""
+    from . import config
+    from .config.argparsing import make_argument_parser
+
+    parser = make_argument_parser()
+    config.pluginmanager.hook.canary_addcommand(parser=parser)
+    config.pluginmanager.hook.canary_addoption(parser=parser)
+    return parser
 
 
 def reset_config() -> None:

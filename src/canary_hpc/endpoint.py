@@ -12,8 +12,8 @@ from typing import Any
 
 from _canary.api.dispatch import Context
 from _canary.api.work import check_run_paths
-from _canary.api.work import options_for
 from _canary.api.work import run_result
+from _canary.api.work import start_run
 
 from . import app
 
@@ -23,6 +23,6 @@ def hpc_run(request: app.HPCRunOptions, ctx: Context) -> dict[str, Any]:
 
     ``session_error`` is there too if canary crashed in the session (see ``run_result``).
     """
-    options_for(request, "hpc", "run")
+    start_run()
     check_run_paths(request.pathspec, ctx)
     return run_result(ctx, lambda: app.run(request))

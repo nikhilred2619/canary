@@ -19,6 +19,11 @@ Breaking changes:
 
 Other changes:
 
+- **A request to the server parses no command line.**  `config.getoption` there answers
+  a plugin the options of a plugin command (`/canary/hpc/run`'s), else canary's set-up
+  options, else the caller's default; before, it answered every option's default as
+  `canary run` would.  On the command line nothing changes, and `getoption` answers
+  the job processes of a run as it answers the run.
 - **`--style` and `--copy-all-resources` set settings:** `console_style` and
   `copy_all_resources`, which a configuration file can set too.  `--workers`,
   `--fail-fast`, `--empty-ok` and `-- ARGS` are passed to the run as arguments: the

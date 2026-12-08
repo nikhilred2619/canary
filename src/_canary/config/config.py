@@ -109,7 +109,11 @@ class Config:
         self.pluginmanager.hook.canary_addhooks(pluginmanager=self.pluginmanager)
         self.resource_manager: ResourceManager = ResourceManager(self)
         self.data: dict[str, Any] = {}
+        #: The parsed command line.  Empty when no command line was parsed (the API).
         self.options: argparse.Namespace = argparse.Namespace()
+        #: The options of the running operation (``app.options.install``), by field name:
+        #: what ``getoption`` answers first.
+        self.operation: dict[str, Any] = {}
         #: The options canary was set up with (``app.bootstrap``), as plain data.
         self.bootstrap: dict[str, Any] = {}
         self.session_plugins: list[dict[str, str]] = []
@@ -183,6 +187,7 @@ class Config:
         self.invocation_dir = snapshot["invocation_dir"]
         self._restore_sys_path(snapshot.get("sys_path", []))
         self.options = argparse.Namespace(**snapshot["options"])
+        self.operation = dict(snapshot.get("operation") or {})
         if "bootstrap" in snapshot:
             self.bootstrap = dict(snapshot["bootstrap"])
         else:  # written by an earlier canary, which kept them with the options
@@ -279,6 +284,7 @@ class Config:
         snapshot: dict[str, Any] = {
             "invocation_dir": str(self.invocation_dir),
             "options": vars(self.options),
+            "operation": self.operation,
             "bootstrap": self.bootstrap,
             "data": self.data,
             "resource_manager": resource_manager,
@@ -310,7 +316,18 @@ class Config:
         return serialize(self.snapshot())
 
     def getoption(self, name: str, default: Any = None) -> Any:
-        return getattr(self.options, name, default)
+        """The option *name*: the running operation's, else as the command line gave it,
+        else the one canary was set up with, else *default*.
+
+        For a plugin reading the options it registered (``canary_addoption``).  The
+        operation's options come first: they are the command line's with the defaults
+        of the fields it left unset.
+        """
+        if name in self.operation:
+            return self.operation[name]
+        if hasattr(self.options, name):
+            return getattr(self.options, name)
+        return self.bootstrap.get(name, default)
 
     def get(self, path: str, default: Any = None) -> Any:
         parts = process_config_path(moved_path(path))
