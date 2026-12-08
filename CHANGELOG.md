@@ -1,6 +1,6 @@
 # Changelog
 
-## 26.12.8: resource-pool configuration, session config.json, finish hooks after failures, environment variables for config sections, exec prefix setting, exec prefix under flux and canary exec, node id lists, -r requests a pool, timeout and cache sections, app.bootstrap
+## 26.12.8: resource-pool configuration, session config.json, finish hooks after failures, environment variables for config sections, exec prefix setting, exec prefix under flux and canary exec, node id lists, -r requests a pool, timeout and cache sections, app.bootstrap, canary hpc info --backend
 
 Breaking changes:
 
@@ -16,9 +16,19 @@ Breaking changes:
   `--resource-pool-file FILE` is `-r file=FILE`, the whole pool, and is an error with
   other `-r` requests or `--enable-hyperthreads`.  `-c resource_pool:TYPE:N` still acts
   as `-r TYPE=N`.
+- **`canary --hpc-backend` is gone.**  The option before the command set the backend for
+  every command, as `$CANARY_HPC_BACKEND` did; the variable now applies only to
+  `canary hpc` and `canary run`.  To see a backend's resource
+  pool, in place of `canary --hpc-backend=B config show resource-pool`, run
+  `canary hpc info --backend=B`; to run on a backend, `canary hpc run --backend=B` (or
+  `canary run --hpc-backend=B`).
 
 Other changes:
 
+- **`canary hpc info` shows the backend's resource pool,** a summary of the pool
+  `canary hpc run` gets from it, after the backend's description.  The backend may be
+  given with `--backend` and defaults to `$CANARY_HPC_BACKEND`; `canary hpc info B`
+  still works.
 - **A request to the server parses no command line.**  `config.getoption` there answers
   a plugin the options of a plugin command (`/canary/hpc/run`'s), else canary's set-up
   options, else the caller's default; before, it answered every option's default as

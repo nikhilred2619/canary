@@ -322,7 +322,7 @@ Backend Debugging
 .. code-block:: console
 
    # Check HPC resource pool
-   canary --hpc-backend=slurm config show resource-pool
+   canary hpc info --backend=slurm
 
    # Test resource allocation
    canary hpc run --backend=slurm -p "nodes=2,cpus=8" ./basic

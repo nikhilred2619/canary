@@ -90,14 +90,6 @@ def canary_addoption(parser: "canary.Parser") -> None:
     from .conductor import LegacyParserAdapter
 
     parser.add_argument(
-        "--hpc-backend",
-        dest="hpc_backend",
-        metavar="BACKEND",
-        group="canary hpc",
-        default=os.getenv("CANARY_HPC_BACKEND") or argparse.SUPPRESS,
-        help="Use this HPC backend [default: None]",
-    )
-    parser.add_argument(
         "--hpc-batch-name",
         dest="hpc_batch_name",
         metavar="TEMPLATE",
@@ -309,8 +301,15 @@ Slurm timeout types:\n\n
         p = subparsers.add_parser("exec", help="Execute (run) the batch")
         CanaryHPCExecutor.setup_parser(p)
 
-        p = subparsers.add_parser("info", help="Show HPC scheduler basic info")
-        p.add_argument("hpc_backend", metavar="backend", help="Show information on this backend")
+        p = subparsers.add_parser("info", help="Show an HPC backend and its resource pool")
+        p.add_argument(
+            "--backend",
+            dest="hpc_backend",
+            metavar="BACKEND",
+            default=os.getenv("CANARY_HPC_BACKEND"),
+            help="Show this backend [default: $CANARY_HPC_BACKEND]",
+        )
+        p.add_argument("info_backend", nargs="?", metavar="backend", help="The same as --backend")
 
         p = subparsers.add_parser("log", help="Print the batch log")
         p.add_argument("batch_id", nargs="?", help="Batch ID")
@@ -332,12 +331,10 @@ Slurm timeout types:\n\n
         if args.hpc_cmd == "run":
             return app.run(from_namespace(app.HPCRunOptions, args))
         elif args.hpc_cmd == "info":
-            import hpc_connect
-
-            backend: hpc_connect.Backend = hpc_connect.get_backend(
-                args.hpc_backend, **backend_options()
-            )
-            print(backend.describe())
+            name = args.info_backend or args.hpc_backend
+            if name is None:
+                raise ValueError("canary hpc info: name a backend with --backend")
+            print(describe_backend(name))
             return 0
         elif args.hpc_cmd == "log":
             display_batch_log(args.batch_id)
@@ -374,6 +371,24 @@ def canary_resource_pool_fill(config: canary.Config) -> dict[str, Any] | None:
     if backend is None:
         return None
     return fill_hpc_resource_pool(backend)
+
+
+def describe_backend(name: str) -> str:
+    """The description of the backend *name* and a summary of the resource pool it gives."""
+    import hpc_connect
+
+    backend: hpc_connect.Backend = hpc_connect.get_backend(name, **backend_options())
+    lines = [backend.describe().rstrip(), "", "Resource pool:"]
+    for node in fill_hpc_resource_pool(name)["nodes"]:
+        count = len(node["id"]) if isinstance(node["id"], list) else 1
+        counts = []
+        for rtype, specs in sorted(node["resources"].items()):
+            slots = sum(spec.get("slots", 1) for spec in specs)
+            counts.append(
+                f"{rtype}={len(specs)}" + (f" ({slots} slots)" if slots != len(specs) else "")
+            )
+        lines.append(f"  {count} node{'s' if count != 1 else ''}, each with {', '.join(counts)}")
+    return "\n".join(lines)
 
 
 def fill_hpc_resource_pool(b: str) -> dict[str, Any]:

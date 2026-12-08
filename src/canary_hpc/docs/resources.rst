@@ -223,7 +223,7 @@ Resource Management Examples
 .. code-block:: console
 
    # Check Slurm resource pool
-   canary --hpc-backend=slurm config show resource-pool
+   canary hpc info --backend=slurm
 
    # Run with Slurm resources
    canary hpc run --backend=slurm -p "nodes=2,cpus=8" ./basic
@@ -233,7 +233,7 @@ Resource Management Examples
 .. code-block:: console
 
    # Check PBS resource pool
-   canary --hpc-backend=pbs config show resource-pool
+   canary hpc info --backend=pbs
 
    # Run with PBS resources
    canary hpc run --backend=pbs -p "nodes=4,cpus=16" ./basic
@@ -243,7 +243,7 @@ Resource Management Examples
 .. code-block:: console
 
    # Check shell resource pool
-   canary --hpc-backend=shell config show resource-pool
+   canary hpc info --backend=shell
 
    # Run with shell resources
    canary hpc run --backend=shell -p "cpus=4" ./basic
@@ -256,7 +256,7 @@ Resource Debugging
 .. code-block:: console
 
    # Show HPC resource pool
-   canary --hpc-backend=slurm config show resource-pool
+   canary hpc info --backend=slurm
 
    # Check resource allocation
    canary -v hpc run --backend=slurm -p "nodes=2,cpus=8" ./basic

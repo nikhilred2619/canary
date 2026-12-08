@@ -53,17 +53,20 @@ Examples:
 canary hpc info
 ---------------
 
-Use ``canary hpc info`` to inspect a backend before you submit work.
+Use ``canary hpc info`` to inspect a backend before you submit work: it prints the
+backend's description and a summary of the resource pool ``canary hpc run`` gets from
+it.  The backend defaults to ``$CANARY_HPC_BACKEND``.
 
 .. code-block:: console
 
+   canary hpc info --backend=BACKEND
    canary hpc info BACKEND
 
 Examples:
 
 .. code-block:: console
 
-   canary hpc info slurm
+   canary hpc info --backend=slurm
    canary hpc info pbs
    canary hpc info shell
 
@@ -118,7 +121,7 @@ The older forms still work:
 
 .. code-block:: console
 
-   canary --hpc-backend=slurm run ./tests
+   canary run --hpc-backend=slurm ./tests
    canary run -b backend=slurm -b spec=duration=30m ./tests
 
 Use them when you need backward compatibility with existing scripts. For new
