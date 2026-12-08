@@ -61,6 +61,9 @@ def run(options: FluxRunOptions) -> int:
     from . import allocation_time_limit
 
     install(options)
+    # The jobs run in the flux exec processes, which get the setting back in their
+    # configuration.
+    canary.config.set("flux:exec_prefix", canary.config.pop("exec_prefix", None))
     FluxConductor().register(canary.config.pluginmanager)
     logger.info(
         "[bold]Flux run requested[/]: nodes=%s, queue_timeout=%ss, time_limit=%ss",

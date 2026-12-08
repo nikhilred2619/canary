@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
+import json
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -345,3 +346,57 @@ def test_mark_finished_records_flux_timing_and_overhead(monkeypatch, tmp_path):
     assert overhead["return_seconds"] == 3.0
     assert overhead["return_after_inner_stop_seconds"] == 4.0
     assert overhead["total_external_seconds"] == 4.0
+
+
+class FakeSnapshotConfig(FakeConfig):
+    CONFIG_ENV_FILENAME = "CANARYCFGFILE"
+    CONFIG_ENV_CFG64 = "CANARYCFG64"
+
+    def __init__(self, file, exec_prefix):
+        super().__init__()
+        self.file = file
+        self.exec_prefix = exec_prefix
+
+    def get(self, name, default=None):
+        return self.exec_prefix if name == "flux:exec_prefix" else default
+
+    def snapshot(self):
+        return {"data": {"debug": False}}
+
+
+def test_child_environment_puts_exec_prefix_back_over_the_session_file(monkeypatch, tmp_path):
+    from _canary.config.config import read_snapshot_file
+
+    session_file = tmp_path / "session" / "config.json"
+    session_file.parent.mkdir()
+    session_file.write_text(json.dumps({"data": {"debug": False}}))
+    monkeypatch.setattr(ex.canary, "config", FakeSnapshotConfig(str(session_file), "/p/$USER"))
+    xtor = ex.FluxDirectExecutor(cast(Any, FakeRunner([], tmp_path)))
+
+    env = xtor._child_environment(cast(Any, FakeJob("a")), submit_workspace=tmp_path)
+
+    layer = env["CANARYCFGFILE"]
+    assert layer is not None and layer != str(session_file)
+    assert read_snapshot_file(layer)["data"] == {"debug": False, "exec_prefix": "/p/$USER"}
+
+
+def test_child_environment_without_exec_prefix_uses_the_session_file(monkeypatch, tmp_path):
+    monkeypatch.setattr(ex.canary, "config", FakeSnapshotConfig("/s/config.json", None))
+    xtor = ex.FluxDirectExecutor(cast(Any, FakeRunner([], tmp_path)))
+
+    env = xtor._child_environment(cast(Any, FakeJob("a")), submit_workspace=tmp_path)
+
+    assert env["CANARYCFGFILE"] == "/s/config.json"
+
+
+def test_child_environment_puts_exec_prefix_in_the_snapshot(monkeypatch, tmp_path):
+    from _canary.util.compression import deserialize
+
+    monkeypatch.setattr(ex.canary, "config", FakeSnapshotConfig(None, "/p"))
+    xtor = ex.FluxDirectExecutor(cast(Any, FakeRunner([], tmp_path)))
+
+    env = xtor._child_environment(cast(Any, FakeJob("a")), submit_workspace=tmp_path)
+
+    snapshot = env["CANARYCFG64"]
+    assert snapshot is not None
+    assert deserialize(snapshot)["data"] == {"debug": False, "exec_prefix": "/p"}

@@ -1,6 +1,6 @@
 # Changelog
 
-## 26.12.8: resource-pool configuration, session config.json, finish hooks after failures, environment variables for config sections, exec prefix setting
+## 26.12.8: resource-pool configuration, session config.json, finish hooks after failures, environment variables for config sections, exec prefix setting, exec prefix under flux and canary exec
 
 Breaking changes:
 
@@ -35,6 +35,16 @@ Other changes:
   `CANARY_EXEC_PREFIX` overrides the files as before.  `canary hpc run` keeps it for
   its batches in their configuration instead of adding `--exec-prefix` to each batch's
   command line.
+- **`canary flux run --exec-prefix PATH` runs each job below `PATH`.**  `flux run` did
+  not accept the option, and with `CANARY_EXEC_PREFIX` or the setting in a configuration
+  file it redirected its own copies of the jobs, not the `canary flux exec` processes
+  that run them.  The jobs ran in the session directory and finished BROKEN ("did not
+  report a result").  The setting now reaches the `flux exec` processes, and `flux run`
+  itself does not redirect.
+- **`canary exec` honours `exec_prefix`.**  With `CANARY_EXEC_PREFIX` or the setting in a
+  configuration file, the job runs below the prefix and is copied back to its session
+  directory when it finishes.  If the process is killed first, its outputs stay below the
+  prefix.
 
 ## 26.12.7: rerunning a results directory, jobs after a blocked dependency, ctest compatibility, rc files, TUI logs, server inbox and signals, overlapping dependencies, smaller lock files, utility fixes, cli fixes, --snapshot-inputs deprecated, vvtest options on reruns, configuration fixes, history and resource-pool settings
 

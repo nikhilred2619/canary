@@ -37,6 +37,8 @@ Common options:
 - ``--submit-arg ARG`` passes arguments to inner Flux job submission.
 - ``--workers N`` limits how many jobs are submitted concurrently.
 - ``--timeout TYPE=T`` configures queue and allocation timeouts.
+- ``--exec-prefix PATH`` runs each job below ``PATH`` on the node that runs it and
+  copies its results back to the session directory.
 
 Examples:
 

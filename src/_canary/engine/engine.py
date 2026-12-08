@@ -33,6 +33,7 @@ from ..execution.runtest import JobExecutor
 from ..execution.runtest import Runner
 from ..execution.runtest import canary_runtests
 from ..persistence.listener import ResultListener
+from ..plugins.user_execspace import exec_prefix_redirect
 from ..stop import StopExecution
 from ..util import logging
 from ..util.misc import paused_gc
@@ -253,7 +254,14 @@ class Engine:
                 upstream has not finished).
         """
         if job.is_ready():
-            JobExecutor()(job, _PhaseTrackingSink(job, observer))
+            ws = self.workspace
+            with exec_prefix_redirect(
+                [job],
+                workspace_root=ws.root,
+                session=Path(job.workspace.root).name,
+                cache_dir=ws.cache_dir,
+            ):
+                JobExecutor()(job, _PhaseTrackingSink(job, observer))
         else:
             job.refresh_readiness()
             if not job.state.is_done():

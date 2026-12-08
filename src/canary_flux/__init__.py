@@ -11,6 +11,7 @@ from typing import Any
 
 import canary
 from _canary.plugins.hookspec import hookimpl
+from _canary.plugins.user_execspace import add_exec_prefix_option
 from _canary.util.rich import bold
 from _canary.util.time import time_in_seconds
 
@@ -26,6 +27,22 @@ logger = canary.get_logger(__name__)
 @hookimpl
 def canary_addcommand(parser: "Parser") -> None:
     parser.add_command(Flux())
+
+
+@hookimpl
+def canary_addconfig(config: "CanaryConfig") -> None:
+    from schema import Optional
+    from schema import Or
+    from schema import Schema
+
+    # flux run keeps exec_prefix here, for the jobs it submits rather than itself.
+    config.add_section("flux", Schema({Optional("exec_prefix"): Or(str, type(None))}))
+
+
+@hookimpl
+def canary_addoption(parser: "Parser") -> None:
+    # The jobs run in the `canary flux exec` processes flux run submits.
+    add_exec_prefix_option(parser, command="flux::run")
 
 
 class Flux(canary.CanarySubcommand):
