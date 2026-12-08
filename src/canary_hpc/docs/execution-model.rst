@@ -188,7 +188,7 @@ Each batch workspace contains:
    TestResults/sessions/<session>/batches/<batch-id-prefix>/
    ├── batch.lock              # Batch metadata and state
    ├── resource_pool.json      # Batch-local resource pool
-   ├── config.json             # Configuration snapshot
+   ├── config.json             # Configuration layer over the session's
    ├── canary-inp.sh           # Input script (if generated)
    ├── logs/                   # Execution logs
    └── results/                # Job results
@@ -211,15 +211,18 @@ The ``resource_pool.json`` file contains:
 - Resource properties and constraints
 - Allocation metadata
 
-Configuration Snapshot
-~~~~~~~~~~~~~~~~~~~~~~
+.. _hpc-config-layer:
 
-The ``config.json`` file contains:
+Configuration Layer
+~~~~~~~~~~~~~~~~~~~
 
-- Canary configuration snapshot
-- Batch-specific settings
-- Environment information
-- Execution parameters
+The batch's ``config.json`` is a layer over the session's ``config.json`` (see
+:ref:`basics-session`): it names the session's file by a relative path, so it
+resolves wherever the session directory is mounted, and sets only the batch's
+``resource_pool`` (and ``exec_prefix``, from ``hpc:exec_prefix``).  Every other setting is
+the session's.  ``canary hpc exec`` loads it through the batch's environment.  A session
+without a ``config.json`` gets a full configuration snapshot here instead, with the batch's
+pool merged in.
 
 Execution Model Benefits
 ------------------------
