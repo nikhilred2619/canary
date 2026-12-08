@@ -76,28 +76,26 @@ Total Timeout
    # 30m queue + 2h run = 2h30m total
    canary hpc run --backend=slurm --timeout queue=30m,run=2h ./basic
 
-Per-Test Timeout Multiplier
-~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Timeout Multiplier
+~~~~~~~~~~~~~~~~~~
 
-**Description**: Multiplier affecting batch runtime via ``timeout_multiplier``.
+**Description**: Scales every test's timeout, and the scheduler wall limit with it.
 
-**Option**: ``--timeout TYPE=T`` (where TYPE is a test keyword)
+**Option**: ``--timeout multiplier=M``
 
 **Behavior**:
 
-- Multiplies individual test timeouts
-- Affects overall batch duration
-- Configurable per test type
+- ``canary hpc exec`` kills a job at ``M`` times its timeout
+- A single-job batch requests ``M`` times the job's timeout as its wall limit
+- A multi-job batch's wall limit, sized from runtime estimates, is capped at ``M`` times
+  the sum of its jobs' timeouts; the estimates themselves are not multiplied
 
 **Examples**:
 
 .. code-block:: console
 
-   # 2x multiplier for fast tests
-   canary hpc run --backend=slurm --timeout fast=2 ./basic
-
-   # 3x multiplier for long tests
-   canary hpc run --backend=slurm --timeout long=3 ./basic
+   # Slow filesystem: give every test, and every batch, three times as long
+   canary hpc run --backend=slurm --timeout multiplier=3 ./basic
 
 Scheduler Time Limits
 ---------------------
@@ -140,7 +138,7 @@ Timeout Configuration
 
 - Queue timeout: Backend-specific default
 - Run timeout: Backend-specific default
-- Test multipliers: No multiplier (1x)
+- Timeout multiplier: 1
 - Scheduler limits: No explicit limit
 
 Timeout Behavior
@@ -189,7 +187,7 @@ Advanced Timeout Examples
 
 .. code-block:: console
 
-   # Queue, run, and test multipliers
+   # Queue, run, and keyword timeouts
    canary hpc run --backend=slurm \
      --timeout queue=30m,run=2h,fast=2,long=3 \
      ./tests
@@ -264,7 +262,7 @@ Timeout Limitations
 3. **Queue Variability**: Queue wait times may vary
 4. **Run Variability**: Execution times may vary
 5. **Total Timeout**: Maximum job duration enforced
-6. **Multiplier Impact**: Test multipliers affect overall duration
+6. **Multiplier Impact**: ``--timeout multiplier=M`` scales test timeouts and batch wall limits
 
 Timeout Best Practices
 ----------------------
@@ -273,7 +271,7 @@ Timeout Best Practices
 2. **Queue Monitoring**: Monitor queue wait times
 3. **Run Monitoring**: Monitor execution times
 4. **Total Limits**: Set maximum total duration
-5. **Test Multipliers**: Use multipliers for variable test durations
+5. **Timeout Multiplier**: Use ``--timeout multiplier=M`` on slow systems
 6. **Scheduler Limits**: Align with scheduler time limit policies
 7. **Testing**: Test timeout configurations
 8. **Documentation**: Record timeout configurations

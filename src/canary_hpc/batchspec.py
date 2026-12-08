@@ -6,7 +6,6 @@ import dataclasses
 import datetime
 import time
 from collections import Counter
-from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import Any
@@ -55,10 +54,11 @@ def automatic_wall_limit(jobs: "Sequence[canary.Job]", *, upper_bound: float | N
     upper bound; when it is unknown, the jobs are assumed to run one after another.  The
     result is never less than ``MIN_BATCH_WALL``.
     """
+    multiplier = canary.config.timeout_multiplier()
     if len(jobs) == 1:
-        wall = float(jobs[0].timeout)
+        wall = multiplier * float(jobs[0].timeout)
     else:
-        serial_ceiling = float(sum(job.timeout for job in jobs))
+        serial_ceiling = multiplier * float(sum(job.timeout for job in jobs))
         if upper_bound is None:
             upper_bound = float(sum(estimate_runtime(job) for job in jobs))
         wall = min(BATCH_WALL_PENALTY * float(upper_bound), serial_ceiling)
@@ -248,10 +248,6 @@ class TestBatch(BaseJob):
             return float(self.spec.runtime_upper_bound)
         return float(sum(estimate_runtime(job) for job in self.jobs))
 
-    @cached_property
-    def timeout_multiplier(self) -> float:
-        return canary.config.timeout_multiplier()
-
     @property
     def timeout(self) -> float:
         return self.wall_limit()
@@ -304,14 +300,14 @@ class TestBatch(BaseJob):
 
         A wall limit pinned with ``--time`` always wins.  Otherwise:
 
-        * A single-job batch gets the job's own hard limit (``total_timeout()``,
-          which already includes the timeout multiplier): the job is killed at
-          that point, so the batch can never need longer.
+        * A single-job batch gets the job's own hard limit, its timeout times the
+          timeout multiplier: the job is killed at that point, so the batch can never
+          need longer.
         * A multi-job batch gets ``BATCH_WALL_PENALTY`` times the packer's
           upper bound on its makespan.  The per-job runtime estimates feeding
           that bound are already conservative, so the timeout multiplier is not
-          applied again here.  The result is capped at the time it would take
-          to run every job to its hard limit, one after another.
+          applied here.  The result is capped at the time it would take to run
+          every job to its hard limit, one after another.
 
         Either way the automatic limit is at least ``MIN_BATCH_WALL`` (5 minutes): the
         batch's own startup must fit too.

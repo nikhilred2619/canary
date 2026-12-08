@@ -1,6 +1,6 @@
 # Changelog
 
-## 26.12.8: resource-pool configuration, session config.json, finish hooks after failures, environment variables for config sections, exec prefix setting, exec prefix under flux and canary exec, node id lists, -r requests a pool, timeout and cache sections, app.bootstrap, canary hpc info --backend, serve from Python
+## 26.12.8: resource-pool configuration, session config.json, finish hooks after failures, environment variables for config sections, exec prefix setting, exec prefix under flux and canary exec, node id lists, -r requests a pool, timeout and cache sections, app.bootstrap, canary hpc info --backend, serve from Python, timeout fixes
 
 Breaking changes:
 
@@ -109,6 +109,10 @@ Other changes:
   pool (the session's `config.json`, `canary config show resource_pool`) lists each run of
   identical nodes as one entry, so an HPC session's configuration no longer holds every
   resource instance of every node of the cluster.
+- **An HPC batch's wall limit includes `--timeout multiplier=M`.**  A single-job batch
+  asked the scheduler for the job's own timeout, and a multi-job batch was capped at the
+  sum of its jobs' timeouts, while `canary hpc exec` let each job run M times as long:
+  the scheduler killed the batch first.  Both now use M times the timeouts.
 - **The request server can be started from Python:**
   `_canary.service.fs.server.serve(BootstrapOptions(...), accept_single_user=True)` sets
   canary up, serves the workspace as `canary server start` does and shuts canary down.
