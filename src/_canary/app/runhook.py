@@ -42,21 +42,18 @@ class RunHookOptions:
 
     items: list[str] = field(
         default_factory=list,
-        help="Spec ids, view paths, or a tag (default: the run tag's jobs in *session*)",
+        description="Spec ids, view paths, or a tag (default: the run tag's jobs in *session*)",
     )
     keywords: list[str] = field(
         default_factory=list,
-        flags=("-k",),
-        metavar="expression",
-        help="Restrict hook replay to stored jobs matching keyword expression",
+        description="Restrict hook replay to stored jobs matching keyword expression",
     )
     only: StrategyType | None = field(
-        default=None, flags=("--only",), help=rerun.only_help() + "\n\n  [default: all]"
+        default=None, description=rerun.only_help() + "\n\n  [default: all]"
     )
     session: str = field(
         default="latest",
-        flags=("--session",),
-        help='Session name, prefix, or "latest" used when defaulting to stored session results',
+        description='Session name, prefix, or "latest" used when defaulting to stored session results',
     )
 
 

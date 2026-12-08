@@ -12,7 +12,7 @@ commands do through ``canary_addcommand``)::
         registry.register("/canary/select", select, lane="work")
 
 The request model comes from the handler's ``request`` annotation: a pydantic model, or
-an app options dataclass, whose model :func:`~_canary.app.options.request_model` derives
+an app options dataclass, whose model :func:`~_canary.api.options.request_model` derives
 (the handler then gets the dataclass).  A route may hold
 parameters, as FastAPI routes do: ``{name}`` matches one segment and ``{name:path}`` (last)
 the rest of the path.  Each fills the model's field of that name, so
@@ -45,8 +45,6 @@ from typing import Literal
 from pydantic import BaseModel
 from pydantic import ValidationError
 
-from ..app.options import from_request
-from ..app.options import request_model
 from ..util import logging
 from ..util.filesystem import atomic_write
 from . import requests
@@ -54,6 +52,8 @@ from .auth import Principal
 from .models import Envelope
 from .models import Result
 from .models import State
+from .options import from_request
+from .options import request_model
 
 if typing.TYPE_CHECKING:
     from ..workspace.workspace import Workspace

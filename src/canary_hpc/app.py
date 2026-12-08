@@ -40,44 +40,32 @@ class HPCOptions:
 
     hpc_backend: str | None = field(
         default_factory=lambda: os.getenv("CANARY_HPC_BACKEND"),
-        flags=("--backend", "--scheduler"),
-        metavar="BACKEND",
-        help="Submit batches to this HPC scheduler [alias: -b backend=BACKEND] "
+        description="Submit batches to this HPC scheduler [alias: -b backend=BACKEND] "
         "[default: $CANARY_HPC_BACKEND]",
     )
     hpc_submit_args: list[str] = field(
         default_factory=CanaryHPCSchedulerArgs.defaults,
-        flags=("--submit-arg", "--scheduler-args"),
-        metavar="ARGS",
-        parse=CanaryHPCSchedulerArgs.parse,
-        help="Comma separated list of options to pass directly "
+        description="Comma separated list of options to pass directly "
         "to the scheduler [alias: -b options=ARGS]",
     )
     hpc_batchspec: dict[str, Any] = field(
         default_factory=CanaryHPCBatchSpec.defaults,
-        flags=("--batch-spec",),
-        metavar="SPEC",
-        parse=CanaryHPCBatchSpec.parse,
-        help="Comma separated list of options to partition jobs into batches. "
+        description="Comma separated list of options to partition jobs into batches. "
         "See canary batch help --spec for help on batch specification syntax "
         "[alias: -b spec=SPEC]",
     )
     hpc_batch_workers: int | None = field(
         default=None,
-        flags=("--batch-workers",),
-        metavar="WORKERS",
-        help="Run jobs in batches using WORKERS workers [alias: -b workers=WORKERS]",
+        description="Run jobs in batches using WORKERS workers [alias: -b workers=WORKERS]",
     )
     hpc_allow_hyperthreading: bool = field(
         default_factory=_allow_hyperthreading_default,
-        flags=("--allow-hyperthreading",),
-        help="Count hardware threads as schedulable CPUs on the HPC backend "
+        description="Count hardware threads as schedulable CPUs on the HPC backend "
         "[alias: -b allow_hyperthreading]",
     )
     hpc_batch_exact_estimate: bool = field(
         default=False,
-        flags=("--batch-exact-estimate",),
-        help="After forming batches with cheap schedule estimates, run an exact "
+        description="After forming batches with cheap schedule estimates, run an exact "
         "scalar scheduler simulation once per final batch to refine the "
         "stored runtime estimate.  This is slower for very large suites.",
     )

@@ -87,9 +87,6 @@ def canary_addconfig(config: "canary.Config") -> None:
 
 @canary.hookimpl
 def canary_addoption(parser: "canary.Parser") -> None:
-    from _canary.app.options import add_arguments
-
-    from . import app
     from .conductor import LegacyParserAdapter
 
     parser.add_argument(
@@ -112,7 +109,7 @@ def canary_addoption(parser: "canary.Parser") -> None:
             "[alias: -b name=TEMPLATE]"
         ),
     )
-    add_arguments(LegacyParserAdapter(parser), app.HPCOptions)
+    add_hpc_arguments(LegacyParserAdapter(parser))
     # ``canary hpc run`` builds its own parser, so core run options added by
     # plugins are not inherited; offer the execution prefix explicitly.  The
     # conductor forwards it to ``canary hpc exec``, where the jobs execute.
@@ -139,6 +136,67 @@ HPC timeout types:\n\n
         except ValueError:
             # --timeout may not be present in every parser context; best-effort.
             pass
+
+
+def add_hpc_arguments(parser: Any) -> None:
+    """Add the arguments of :class:`~canary_hpc.app.HPCOptions`' fields to *parser* (a
+    parser, an argument group, or the ``canary run`` adapter)."""
+    from _canary.app.options import description
+    from _canary.cli.options import Merge
+    from _canary.cli.options import argument_type
+
+    from .app import HPCOptions
+    from .argparsing import CanaryHPCSchedulerArgs
+    from .argparsing import _allow_hyperthreading_default
+
+    parser.add_argument(
+        "--backend",
+        "--scheduler",
+        dest="hpc_backend",
+        metavar="BACKEND",
+        default=os.getenv("CANARY_HPC_BACKEND"),
+        help=description(HPCOptions, "hpc_backend"),
+    )
+    parser.add_argument(
+        "--submit-arg",
+        "--scheduler-args",
+        dest="hpc_submit_args",
+        action=Merge,
+        start=CanaryHPCSchedulerArgs.defaults,
+        type=argument_type(CanaryHPCSchedulerArgs.parse),
+        metavar="ARGS",
+        help=description(HPCOptions, "hpc_submit_args"),
+    )
+    parser.add_argument(
+        "--batch-spec",
+        dest="hpc_batchspec",
+        action=Merge,
+        start=CanaryHPCBatchSpec.defaults,
+        type=argument_type(CanaryHPCBatchSpec.parse),
+        metavar="SPEC",
+        help=description(HPCOptions, "hpc_batchspec"),
+    )
+    parser.add_argument(
+        "--batch-workers",
+        dest="hpc_batch_workers",
+        type=int,
+        metavar="WORKERS",
+        help=description(HPCOptions, "hpc_batch_workers"),
+    )
+    parser.add_argument(
+        "--allow-hyperthreading",
+        dest="hpc_allow_hyperthreading",
+        action="store_true",
+        default=_allow_hyperthreading_default(),
+        help=description(HPCOptions, "hpc_allow_hyperthreading"),
+    )
+    parser.add_argument(
+        "--batch-exact-estimate",
+        dest="hpc_batch_exact_estimate",
+        action="store_true",
+        default=False,
+        help=description(HPCOptions, "hpc_batch_exact_estimate"),
+    )
 
 
 @canary.hookimpl
@@ -233,9 +291,6 @@ class HPC(canary.CanarySubcommand):
     description = "Manage and run job batches on an HPC scheduler"
 
     def setup_parser(self, parser: canary.Parser):
-        from _canary.app.options import add_arguments
-
-        from . import app
         from .executor import CanaryHPCExecutor
 
         subparsers = parser.add_subparsers(dest="hpc_cmd", title="subcommands", metavar="")
@@ -249,7 +304,7 @@ Slurm timeout types:\n\n
 • type={bold("queue")}, maximum time to wait in the slurm queue before treating it as timed out.
 """,
         )
-        add_arguments(p.add_argument_group(title="Batched execution options"), app.HPCOptions)
+        add_hpc_arguments(p.add_argument_group(title="Batched execution options"))
 
         p = subparsers.add_parser("exec", help="Execute (run) the batch")
         CanaryHPCExecutor.setup_parser(p)
@@ -269,7 +324,7 @@ Slurm timeout types:\n\n
         )
 
     def execute(self, args: argparse.Namespace) -> int:
-        from _canary.app.options import from_namespace
+        from _canary.cli.options import from_namespace
 
         from . import app
         from .executor import CanaryHPCExecutor

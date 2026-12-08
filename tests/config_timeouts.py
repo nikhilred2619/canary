@@ -30,7 +30,7 @@ def test_timeout_multiplier_is_the_timeout_multiplier_setting() -> None:
 
 
 def test_dash_dash_timeout_sets_the_timeout_settings() -> None:
-    from _canary.app.run import parse_timeout
+    from _canary.cli.run import parse_timeout
     from _canary.core.jobspec import default_timeout
 
     with canary.config.override():

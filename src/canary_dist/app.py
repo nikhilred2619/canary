@@ -20,13 +20,8 @@ from _canary.app.run import RunOptions
 from _canary.app.run import run as run_session
 
 from .conductor import DistributedPoolConductor
-from .conductor import export_splitter
 
 logger = canary.get_logger(__name__)
-
-
-def parse_tags(value: str) -> list[str]:
-    return [tag.strip() for tag in value.split(",") if tag.strip()]
 
 
 @dataclass
@@ -38,9 +33,7 @@ class DistServerOptions:
 
     dist_server_url: str | None = field(
         default_factory=lambda: os.getenv("CANARY_DIST_SERVER_URL"),
-        flags=("--server-url",),
-        metavar="URL",
-        help="Distributed pool server location (URL). "
+        description="Distributed pool server location (URL). "
         "Defaults to CANARY_DIST_SERVER_URL environment variable, if defined.",
     )
 
@@ -58,43 +51,26 @@ class DistOptions(DistServerOptions):
 
     dist_tags: list[str] = field(
         default_factory=list,
-        flags=("--tags",),
-        metavar="TAGS",
-        parse=parse_tags,
-        help="Only run on machines matching all tags (comma separated list of tags)",
+        description="Only run on machines matching all tags (comma separated list of tags)",
     )
     dist_batch_width: int = field(
-        default=8,
-        flags=("--batch-width",),
-        metavar="N",
-        help="Width of job batches (in CPUs) [default: 8]",
+        default=8, description="Width of job batches (in CPUs) [default: 8]"
     )
     dist_batch_count: int | None = field(
-        default=None,
-        flags=("--batch-count",),
-        metavar="N",
-        help="Number of job batches [default: auto]",
+        default=None, description="Number of job batches [default: auto]"
     )
     dist_batch_duration: float | None = field(
-        default=None,
-        flags=("--batch-duration",),
-        metavar="T",
-        parse=canary.time.time_in_seconds,
-        help="Approximate test batch duration in seconds [default: 10m]",
+        default=None, description="Approximate test batch duration in seconds [default: 10m]"
     )
     dist_batch_exact_estimate: bool = field(
         default=False,
-        flags=("--batch-exact-estimate",),
-        help="After forming distributed batches with cheap schedule estimates, "
+        description="After forming distributed batches with cheap schedule estimates, "
         "run an exact scalar scheduler simulation once per final batch to "
         "refine the stored runtime estimate.  This is slower for very large suites.",
     )
     dist_export: dict[str, Any] = field(
         default_factory=dict,
-        flags=("-E", "--export"),
-        metavar="<variables>|ALL",
-        parse=export_splitter,
-        help="Identify which environment variables from the submission environment are "
+        description="Identify which environment variables from the submission environment are "
         "propagated to the remote host.  By default, no variables are propagated.\n\n"
         "--export=ALL: All environment variables will be propagated.\n\n"
         "--export=<variables>: Comma separated list of variables to propagate. "

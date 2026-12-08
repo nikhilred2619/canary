@@ -27,10 +27,7 @@ class Collect(CanarySubcommand):
     description = "Find and generate test cases"
 
     def setup_parser(self, parser: "Parser") -> None:
-        from .. import app
-        from ..app.options import add_arguments
-
-        add_arguments(parser, app.CollectOptions)
+        add_collect_arguments(parser)
         parser.add_argument(
             "pathspec",
             nargs="*",
@@ -40,7 +37,32 @@ class Collect(CanarySubcommand):
 
     def execute(self, args: "argparse.Namespace") -> int:
         from .. import app
-        from ..app.options import from_namespace
+        from .options import from_namespace
 
         app.collect(from_namespace(app.CollectOptions, args))
         return 0
+
+
+def add_collect_arguments(parser: "Parser") -> None:
+    """Add the arguments of :class:`~_canary.app.collect.CollectOptions`' fields."""
+    from ..app.collect import CollectOptions
+    from ..app.options import description
+
+    parser.add_argument(
+        "-f", dest="paths_file", metavar="file", help=description(CollectOptions, "paths_file")
+    )
+    parser.get_group("test spec generation").add_argument(
+        "-o",
+        dest="on_options",
+        action="append",
+        metavar="option",
+        help=description(CollectOptions, "on_options"),
+    )
+    parser.add_argument(
+        "-P",
+        "--parsing-policy",
+        dest="parsing_policy",
+        choices=("pedantic", "permissive"),
+        default="pedantic",
+        help=description(CollectOptions, "parsing_policy"),
+    )

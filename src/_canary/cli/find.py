@@ -17,6 +17,8 @@ from ..util import json_helper as json
 from ..util import logging
 from ..util.serialize import serialize
 from .base import CanarySubcommand
+from .collect import add_collect_arguments
+from .select import add_selection_arguments
 
 if TYPE_CHECKING:
     from ..config.argparsing import Parser
@@ -44,16 +46,14 @@ class Find(CanarySubcommand):
 
     def setup_parser(self, parser: "Parser") -> None:
         """Register output-mode flags and :class:`~_canary.app.find.FindOptions`' arguments."""
-        from .. import app
-        from ..app.options import add_arguments
-
         group = parser.add_mutually_exclusive_group()
         add_group_argument(group, "paths", "Print file paths, grouped by root", False)
         add_group_argument(group, "files", "Print file paths", False)
         add_group_argument(group, "graph", "Print DAG of test specs")
         add_group_argument(group, "lock", "Dump test specs to lock file")
         add_group_argument(group, "keywords", "Print keywords by root", False)
-        add_arguments(parser, app.FindOptions)
+        add_collect_arguments(parser)
+        add_selection_arguments(parser)
         parser.add_argument(
             "pathspec",
             nargs="*",
@@ -64,7 +64,7 @@ class Find(CanarySubcommand):
     def execute(self, args: argparse.Namespace) -> int:
         """Find the specs (``app.find``) and display them in the requested output mode."""
         from .. import app
-        from ..app.options import from_namespace
+        from .options import from_namespace
 
         final = app.find(from_namespace(app.FindOptions, args))
         if not final:

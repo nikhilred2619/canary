@@ -95,15 +95,25 @@ duplicates what ``app`` does.
 
 Each operation's inputs are a stdlib dataclass in ``app``, such as
 ``RunOptions``, ``CollectOptions``, ``SelectOptions``, ``FindOptions`` or
-``RebaselineOptions``. Every field is declared with ``app.options.field()``, and
-:mod:`_canary.app.options` derives each interface's view of the dataclass from
-those fields:
+``RebaselineOptions``. Every field is declared with ``app.options.field()``: its
+type, its default and a description. The dataclass knows nothing of the
+interfaces that build it; each interface derives its own view of it:
 
-* ``add_arguments(parser, cls)`` and ``from_namespace(cls, ns)`` give the CLI
-  its argparse arguments and options object.
-* ``request_model(cls)`` gives the API its pydantic request model, which
-  rejects unknown keys. Fields declared with ``api=False``, such as ``-w``
-  (wipe), are left out.
+* Each command adds its arguments itself, with the field's name as the dest and
+  its description as the help::
+
+     parser.add_argument("-k", dest="keywords", action="append", metavar="expression",
+                         help=description(SelectionFilters, "keywords"))
+
+  Commands that share fields share the functions that add them
+  (``add_collect_arguments``, ``add_selection_arguments``, ``add_run_arguments``,
+  ``canary_hpc.add_hpc_arguments``). ``cli.options.from_namespace(cls, ns)``
+  builds the options object; ``argument_type`` and the ``Merge`` action serve
+  arguments parsed from text (``--timeout session=10m``) or merged over repeated
+  uses.
+* ``api.options.request_model(cls)`` gives the API its pydantic request model,
+  which rejects unknown keys. The API decides which fields a request may not
+  set (``NOT_IN_REQUESTS``, such as ``wipe``).
 * ``app.run`` passes what one run asks for (``workers``, ``fail_fast``,
   ``empty_ok``, ``script_args``, and the command and options ``session.lock``
   records) to ``Engine.run`` in a :class:`~_canary.engine.engine.RunRequest`. The

@@ -39,15 +39,12 @@ class RebaselineOptions:
 
     targets: list[str] = field(
         default_factory=lambda: ["."],
-        help="Results directories or job ids/names.  Directories select the jobs whose "
+        description="Results directories or job ids/names.  Directories select the jobs whose "
         "results lie at or below them.  Jobs selected by more than one target are "
         "rebaselined once",
     )
     keywords: list[str] = field(
-        default_factory=list,
-        flags=("-k",),
-        metavar="expression",
-        help="Restrict rebaseline to jobs matching keyword expression",
+        default_factory=list, description="Restrict rebaseline to jobs matching keyword expression"
     )
 
 

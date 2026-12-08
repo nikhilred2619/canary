@@ -85,11 +85,32 @@ class FluxRun:
 
     @staticmethod
     def setup_parser(parser: "Parser") -> None:
-        from _canary.app.options import add_arguments
+        from _canary.app.options import description
 
-        from . import app
+        from .app import FluxOptions
 
-        add_arguments(parser.add_argument_group("flux options"), app.FluxOptions)
+        group = parser.add_argument_group("flux options")
+        group.add_argument(
+            "--nodes",
+            dest="flux_nodes",
+            type=int,
+            metavar="N",
+            help=description(FluxOptions, "flux_nodes"),
+        )
+        group.add_argument(
+            "--submit-arg",
+            dest="flux_submit_args",
+            action="append",
+            metavar="ARG",
+            help=description(FluxOptions, "flux_submit_args"),
+        )
+        group.add_argument(
+            "--alloc-arg",
+            dest="flux_alloc_args",
+            action="append",
+            metavar="ARG",
+            help=description(FluxOptions, "flux_alloc_args"),
+        )
 
         from _canary.cli.run import Run
 
@@ -110,7 +131,7 @@ Flux timeout types:\n\n
         )
 
     def execute(self, args: argparse.Namespace) -> int:
-        from _canary.app.options import from_namespace
+        from _canary.cli.options import from_namespace
 
         from . import app
 

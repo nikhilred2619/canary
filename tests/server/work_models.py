@@ -12,11 +12,11 @@ import pytest
 
 import canary
 from _canary.api.dispatch import build_registry
+from _canary.api.options import from_request
 from _canary.api.work import options_for
 from _canary.api.work import parser
-from _canary.app.options import from_namespace
-from _canary.app.options import from_request
 from _canary.app.run import RunOptions
+from _canary.cli.options import from_namespace
 from _canary.workspace.workspace import Workspace
 from canary_hpc.app import HPCRunOptions
 

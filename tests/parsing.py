@@ -9,9 +9,9 @@ import pytest
 
 from _canary.app.collect import CollectOptions
 from _canary.app.find import FindOptions
-from _canary.app.options import from_namespace
 from _canary.app.run import RunOptions
 from _canary.app.selection import SelectOptions
+from _canary.cli.options import from_namespace
 from _canary.config import Config
 from _canary.config.argparsing import HelpFormatter
 from _canary.config.argparsing import Parser

@@ -14,21 +14,97 @@ if TYPE_CHECKING:
 logger = canary.get_logger(__name__)
 
 
+def parse_tags(value: str) -> list[str]:
+    return [tag.strip() for tag in value.split(",") if tag.strip()]
+
+
+def add_server_argument(parser: Any) -> None:
+    """Add the argument of :class:`~canary_dist.app.DistServerOptions`' field."""
+    from _canary.app.options import description
+
+    from .app import DistServerOptions
+
+    parser.add_argument(
+        "--server-url",
+        dest="dist_server_url",
+        metavar="URL",
+        default=os.getenv("CANARY_DIST_SERVER_URL"),
+        help=description(DistServerOptions, "dist_server_url"),
+    )
+
+
+def add_dist_arguments(parser: Any) -> None:
+    """Add the arguments of :class:`~canary_dist.app.DistOptions`' fields."""
+    from _canary.app.options import description
+    from _canary.cli.options import Merge
+    from _canary.cli.options import argument_type
+
+    from .app import DistOptions
+    from .conductor import export_splitter
+
+    add_server_argument(parser)
+    parser.add_argument(
+        "--tags",
+        dest="dist_tags",
+        action=Merge,
+        start=list,
+        type=argument_type(parse_tags),
+        metavar="TAGS",
+        help=description(DistOptions, "dist_tags"),
+    )
+    parser.add_argument(
+        "--batch-width",
+        dest="dist_batch_width",
+        type=int,
+        default=8,
+        metavar="N",
+        help=description(DistOptions, "dist_batch_width"),
+    )
+    parser.add_argument(
+        "--batch-count",
+        dest="dist_batch_count",
+        type=int,
+        metavar="N",
+        help=description(DistOptions, "dist_batch_count"),
+    )
+    parser.add_argument(
+        "--batch-duration",
+        dest="dist_batch_duration",
+        type=argument_type(canary.time.time_in_seconds),
+        metavar="T",
+        help=description(DistOptions, "dist_batch_duration"),
+    )
+    parser.add_argument(
+        "--batch-exact-estimate",
+        dest="dist_batch_exact_estimate",
+        action="store_true",
+        default=False,
+        help=description(DistOptions, "dist_batch_exact_estimate"),
+    )
+    parser.add_argument(
+        "-E",
+        "--export",
+        dest="dist_export",
+        action=Merge,
+        start=dict,
+        type=argument_type(export_splitter),
+        metavar="<variables>|ALL",
+        help=description(DistOptions, "dist_export"),
+    )
+
+
 class Distributed(canary.CanarySubcommand):
     name = "dist"
     group = "schedulers"
     description = "Manage testing across a distributed pool of machines"
 
     def setup_parser(self, parser: "canary.Parser") -> None:
-        from _canary.app.options import add_arguments
-
-        from . import app
         from .executor import DistributedPoolExecutor
 
         subparsers = parser.add_subparsers(metavar="", dest="dist_cmd", title="subcommands")
 
         p = subparsers.add_parser("status", help="Show the status of machines in pool")
-        add_arguments(p, app.DistServerOptions)
+        add_server_argument(p)
 
         p = subparsers.add_parser(
             "run",
@@ -37,13 +113,13 @@ class Distributed(canary.CanarySubcommand):
             "machines.",
         )
         Run().setup_parser(p)
-        add_arguments(p.add_argument_group("distributed pool execution"), app.DistOptions)
+        add_dist_arguments(p.add_argument_group("distributed pool execution"))
 
         p = subparsers.add_parser("exec", help="Execute batch on remote machine")
         DistributedPoolExecutor.setup_parser(p)
 
     def execute(self, args):
-        from _canary.app.options import from_namespace
+        from _canary.cli.options import from_namespace
 
         from . import app
         from .conductor import DistributedPoolConductor

@@ -31,21 +31,15 @@ class FluxOptions:
 
     flux_nodes: int | None = field(
         default=None,
-        flags=("--nodes",),
-        metavar="N",
-        help="Minimum number of nodes to request for the Flux allocation [default: auto]",
+        description="Minimum number of nodes to request for the Flux allocation [default: auto]",
     )
     flux_submit_args: list[str] = field(
         default_factory=list,
-        flags=("--submit-arg",),
-        metavar="ARG",
-        help="Additional argument passed to inner Flux/hpc_connect job submission; may be repeated",
+        description="Additional argument passed to inner Flux/hpc_connect job submission; may be repeated",
     )
     flux_alloc_args: list[str] = field(
         default_factory=list,
-        flags=("--alloc-arg",),
-        metavar="ARG",
-        help="Additional argument passed to Flux/hpc_connect allocation request; may be repeated",
+        description="Additional argument passed to Flux/hpc_connect allocation request; may be repeated",
     )
 
 
