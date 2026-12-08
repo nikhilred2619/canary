@@ -113,6 +113,12 @@ Other changes:
   asked the scheduler for the job's own timeout, and a multi-job batch was capped at the
   sum of its jobs' timeouts, while `canary hpc exec` let each job run M times as long:
   the scheduler killed the batch first.  Both now use M times the timeouts.
+- **A session timeout cancels the jobs that never started.**  At `--timeout session=T`
+  every job still running or queued was reported `FAIL (ERROR)` "Job terminated with
+  signal 12", which counted jobs that never ran as failures (and in the exit code).  Jobs
+  that never started are now `CANCELLED` and running jobs `TIMEOUT`, each with a reason
+  naming the session timeout, and a job's `testcase.lock` agrees with the results
+  database instead of saying it was interrupted.
 - **The request server can be started from Python:**
   `_canary.service.fs.server.serve(BootstrapOptions(...), accept_single_user=True)` sets
   canary up, serves the workspace as `canary server start` does and shuts canary down.

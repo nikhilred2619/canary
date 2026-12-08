@@ -180,6 +180,36 @@ if __name__ == "__main__":
         _reap(marker)
 
 
+def test_session_timeout_cancels_the_jobs_that_never_started(tmp_path):
+    """Regression: at a session timeout every job still running or queued was reported
+    FAIL (ERROR) 'Job terminated with signal 12', though no signal was sent."""
+    # Each job's 4 s timeout is under the 5 s session (so none is filtered out); with one
+    # worker the session expires while a job runs and another waits.
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "s.pyt").write_text(
+        "import time, canary\n"
+        'canary.directives.parameterize("n", [0, 1, 2])\n'
+        "canary.directives.timeout(4)\n"
+        "if __name__ == '__main__':\n    time.sleep(60)\n"
+    )
+    env = dict(os.environ, CANARY_LIVE="0", CANARY_KILL_GRACE="1", CANARY_DISABLE_KB="1")
+    cp = subprocess.run(
+        [sys.executable, "-m", "canary", "run", "--workers", "1", "--timeout", "session=5s"]
+        + ["tests"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    statuses = [json.loads(lock.read_text())["status"] for lock in tmp_path.rglob("testcase.lock")]
+    assert len(statuses) == 3, cp.stdout + cp.stderr
+    assert {s["outcome"] for s in statuses} <= {"TIMEOUT", "CANCELLED"}, statuses
+    cancelled = [s for s in statuses if s["outcome"] == "CANCELLED"]
+    assert cancelled and all(s["reason"].startswith("Not started") for s in cancelled), statuses
+    assert cp.returncode & 16 and not cp.returncode & 8  # cancelled, and none failed
+
+
 def test_test_timeout_reaps_grandchildren(tmp_path):
     rc, root = _run_scenario(tmp_path, "none", extra="canary.directives.timeout(2)")
     assert _job_status(root)["status"]["outcome"] == "TIMEOUT"

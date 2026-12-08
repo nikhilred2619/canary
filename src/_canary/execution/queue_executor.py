@@ -15,6 +15,7 @@ from queue import Empty as QueueEmpty
 from typing import Any
 from typing import Callable
 from typing import Literal
+from typing import NoReturn
 
 from .. import config
 from ..core.job import BaseJob
@@ -636,11 +637,7 @@ class ResourceQueueExecutor:
                         break
 
                     if session_timeout >= 0.0 and time.time() - start > session_timeout:
-                        self._terminate_all(signal.SIGUSR2)
-                        self._check_for_leaks()
-                        raise TimeoutError(
-                            f"Test session exceeded time out of {session_timeout} s."
-                        )
+                        self._time_out_session(session_timeout)
 
                     self._check_finished_processes()
                     self._check_for_leaks()
@@ -650,11 +647,7 @@ class ResourceQueueExecutor:
                         self._check_finished_processes()
                         self._check_for_leaks()
                         if session_timeout >= 0.0 and time.time() - start > session_timeout:
-                            self._terminate_all(signal.SIGUSR2)
-                            self._check_for_leaks()
-                            raise TimeoutError(
-                                f"Test session exceeded time out of {session_timeout} s."
-                            )
+                            self._time_out_session(session_timeout)
                         reporter.poll()
                         time.sleep(self.busy_wait_time)
 
@@ -694,12 +687,12 @@ class ResourceQueueExecutor:
                     drain = True
 
                 except CanaryKill:
-                    self._terminate_all(signal.SIGINT)
+                    self._interrupt_all()
                     self._check_for_leaks()
                     raise StopExecution("canary.kill found", signal.SIGTERM) from None
 
                 except FailFast as e:
-                    self._terminate_all(signal.SIGINT, reason="Stopped by --fail-fast")
+                    self._interrupt_all("Stopped by --fail-fast")
                     self._check_for_leaks()
                     code = compute_returncode(self.queue.jobs()) or 1
                     raise StopExecution(f"fail_fast: {e.job} did not pass", code) from None
@@ -708,7 +701,7 @@ class ResourceQueueExecutor:
                     reason = None
                     if isinstance(e, SessionTerminated):
                         reason = f"Session terminated by {e.signame}"
-                    self._terminate_all(signal.SIGINT, reason=reason)
+                    self._interrupt_all(reason)
                     self._check_for_leaks()
                     raise
 
@@ -1038,32 +1031,43 @@ class ResourceQueueExecutor:
             if not self.inflight:
                 break
             if timeout >= 0.0 and time.time() - start > timeout:
-                self._terminate_all(signal.SIGUSR2)
-                self._check_for_leaks()
-                raise TimeoutError(f"Test session exceeded time out of {timeout} s.")
+                self._time_out_session(timeout)
             self._check_finished_processes()
             self._check_for_leaks()
             if reporter is not None:
                 reporter.poll()
             time.sleep(self.busy_wait_time)
 
-    def _terminate_all(self, signum: int, reason: str | None = None) -> None:
-        if signum == signal.SIGINT:
-            stat = "INTERRUPTED"
-            reason = reason or "Keyboard interrupt"
-            code = int(signal.SIGINT)
-        else:
-            stat = "ERROR"
-            reason = reason or f"Job terminated with signal {signum}"
-            code = -1
+    def _interrupt_all(self, reason: str | None = None) -> None:
+        """Stop the session: running and queued jobs end ``INTERRUPTED``."""
+        reason = reason or "Keyboard interrupt"
+        self._stop_all("INTERRUPTED", reason, "INTERRUPTED", reason, code=int(signal.SIGINT))
 
+    def _time_out_session(self, timeout: float) -> NoReturn:
+        """Stop the session at ``timeout:session``: running jobs end ``TIMEOUT``, jobs that
+        never started ``CANCELLED``.  Raises ``TimeoutError``."""
+        message = f"Test session exceeded time out of {timeout} s"
+        self._stop_all("TIMEOUT", message, "CANCELLED", f"Not started: {message.lower()}", code=-1)
+        self._check_for_leaks()
+        raise TimeoutError(f"{message}.")
+
+    def _stop_all(
+        self, outcome: str, reason: str, queued_outcome: str, queued_reason: str, *, code: int
+    ) -> None:
+        """End the running jobs with *outcome* and the queued ones with *queued_outcome*."""
+        stopped = time.time()
         inflight_slots = list(self.inflight.values())
         self.running.clear()
         self.submitted.clear()
+        # A terminated worker saves its job as interrupted on its way out; the slots are
+        # closed after it exits so the status saved last is this one.
+        self._shutdown_workers()
 
         for slot in inflight_slots:
             try:
-                self._close_slot_abnormally(slot, outcome=stat, reason=reason, code=code)
+                self._close_slot_abnormally(
+                    slot, outcome=outcome, reason=reason, code=code, when=stopped
+                )
             except Exception:
                 logger.exception(f"Unexpected error terminating job {slot.job.id[:7]}")
 
@@ -1077,8 +1081,7 @@ class ResourceQueueExecutor:
 
                 self.notify_listeners(ExecutionEvent(name="job_finished", slot=slot))
 
-        self._shutdown_workers()
-        self.queue.clear(stat, reason=reason, code=code)
+        self.queue.clear(queued_outcome, reason=queued_reason, code=code)
 
     def _close_slot_abnormally(
         self,
