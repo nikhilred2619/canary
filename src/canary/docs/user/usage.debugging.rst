@@ -216,9 +216,8 @@ Increase the timeout in configuration:
 .. code-block:: yaml
 
    canary:
-     run:
-       timeout:
-         long: 1800.0
+     timeout:
+       long: 1800.0
 
 Or override on a single run:
 

@@ -21,6 +21,7 @@ from ..util import logging
 from ..workspace.session import Session
 from ..workspace.workspace import Workspace
 from .options import field
+from .pathspec import ALL_TAG
 from .pathspec import RequestNode
 from .pathspec import ScanPathsRequest
 from .pathspec import TagRequest
@@ -107,10 +108,10 @@ def run_sessionfinish_hook(session: str = "latest", workspace: Workspace | None 
 
 
 def _request(items: list[str]) -> RequestNode:
-    """The stored jobs *items* names: spec ids, view paths or a tag (the run tag if none)."""
+    """The stored jobs *items* names: spec ids, view paths or a tag (every job if none)."""
     request = resolve_pathspec(items)
     if request is None:
-        return TagRequest(value=config.get("run:default_tag"))
+        return TagRequest(value=ALL_TAG)
     if isinstance(request, ScanPathsRequest):
         raise ValueError("runhook does not accept scan path requests")
     return request
@@ -144,7 +145,7 @@ def _result_rows_for_request(
 ) -> list[dict[str, Any]]:
     if request.kind == "tag":
         tag = request.value
-        if tag == config.get("run:default_tag"):
+        if tag == ALL_TAG:
             session_dir = resolve_session_dir(workspace, session)
             return workspace.db.get_results_for_session(session_dir.name)
         ids = [spec.id for spec in workspace.db.load_specs_by_tagname(tag)]

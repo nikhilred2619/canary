@@ -39,20 +39,25 @@ Set test timeouts based on :ref:`keywords<directive-keywords>`.  The ``fast`` an
 .. code-block:: yaml
 
   timeout:
-    fast: T  # (number or str) default: 30s
-    long: T  # (number or str) default: 10m
+    fast: T  # (number or str) default: 2m
+    long: T  # (number or str) default: 15m
     default: T  # (number or str) default: 5m
+    multiplier: X  # (number) default: 1, scales every test timeout
+    session: T  # (number or str) default: -1 (no limit), for the whole session
+
+A ``CANARY_TIMEOUT_<KEY>`` environment variable sets ``timeout:<key>``, for example
+``CANARY_TIMEOUT_DEFAULT=10m``, and ``--timeout KEY=T`` sets it for one run.
 
 .. note::
 
-  Users can specify custom timeouts associated with keywords by adding them to the ``test:timeout`` configuration. For instance, to set a timeout of 1 second for tests labeled with the ``unit_test`` keyword, simply define the ``test:timeout:unit_test`` setting as follows:
+  Users can specify custom timeouts associated with keywords by adding them to the ``timeout`` configuration. For instance, to set a timeout of 1 second for tests labeled with the ``unit_test`` keyword, simply define the ``timeout:unit_test`` setting as follows:
 
   .. code-block:: yaml
 
      timeout:
        unit_test: 1s
 
-  The same can be accomplished on the command line: ``canary -c test:timeout:unit_test:1s ...``.
+  The same can be accomplished on the command line: ``canary -c timeout:unit_test:1s ...``.
 
 environment
 -----------
@@ -104,24 +109,20 @@ The view controls how ``TestResults/`` is populated after each run:
   ``passed`` (write only passing job results)
 
 
-run
----
+cache
+-----
 
 .. code-block:: yaml
 
-   run:
-     default_tag: ':all:'
-     timeout:
-       str: T
-     cache:
-       dir: null  # (str or null) explicit path to the job result cache directory
+   cache:
+     dir: null  # (str or null) explicit path to the job result cache directory
 
-The ``run.cache.dir`` setting specifies an explicit directory for the per-job result cache (used for
+The ``cache:dir`` setting specifies an explicit directory for the per-job result cache (used for
 runtime history and staleness detection).  When set, it takes precedence over automatic workspace
 discovery.  The full resolution order is:
 
 1. ``CANARY_CACHE_DIR`` environment variable
-2. ``run.cache.dir`` configuration key
+2. ``cache:dir`` configuration key
 3. Walk up the directory tree from the workspace for a ``WORKSPACE.TAG`` sentinel, then use
    ``<dir>/cache``
 4. Fall back to ``.canary/cache`` relative to the current directory
@@ -129,6 +130,12 @@ discovery.  The full resolution order is:
 This is primarily useful when multiple workspaces or HPC batch jobs share a single cache directory
 on a network filesystem.  See :ref:`basics-runtimes` for details on cache locking and concurrent
 access.
+
+.. deprecated:: 26.12.8
+
+   The ``run`` section.  ``run:timeout`` and ``run:cache`` are read as ``timeout`` and
+   ``cache``, with a warning; ``run:default_tag`` is ignored, and a run that names no
+   tests runs every test.  The section will be removed in a later release.
 
 exec_prefix
 -----------

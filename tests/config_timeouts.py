@@ -12,7 +12,7 @@ from _canary.engine.engine import Engine
 from _canary.workspace.workspace import Workspace
 
 
-def test_timeout_environment_variables_map_into_run_timeout() -> None:
+def test_timeout_environment_variables_map_into_timeout() -> None:
     validated = environment_variable_schema.validate(
         {"CANARY_TIMEOUT_FAST": "7", "CANARY_TIMEOUT_DEFAULT": "11"}
     )
@@ -25,7 +25,7 @@ def test_timeout_multiplier_falls_back_to_config_when_cli_timeouts_exist_without
 ):
     with canary.config.override() as cfg:
         cfg.options = argparse.Namespace(timeout={"fast": 10.0})
-        cfg.data = {"run": {"timeout": {"multiplier": 3.0}}}
+        cfg.data = {"timeout": {"multiplier": 3.0}}
 
         assert timeout_multiplier() == 3.0
 
@@ -33,7 +33,7 @@ def test_timeout_multiplier_falls_back_to_config_when_cli_timeouts_exist_without
 def test_timeout_multiplier_prefers_cli_multiplier_over_config() -> None:
     with canary.config.override() as cfg:
         cfg.options = argparse.Namespace(timeout={"fast": 10.0, "multiplier": 4.0})
-        cfg.data = {"run": {"timeout": {"multiplier": 3.0}}}
+        cfg.data = {"timeout": {"multiplier": 3.0}}
 
         assert timeout_multiplier() == 4.0
 
@@ -44,7 +44,7 @@ def test_workspace_run_uses_session_timeout_from_config_when_cli_timeout_missing
 
     with canary.config.override() as cfg:
         cfg.options = argparse.Namespace(timeout=None, config_mods=None)
-        cfg.data = {"run": {"timeout": {"session": 13.0}}}
+        cfg.data = {"timeout": {"session": 13.0}}
 
         ws = Workspace.create(proj)
         captured: list[object] = []

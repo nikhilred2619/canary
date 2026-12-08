@@ -14,10 +14,9 @@ from _canary.util.filesystem import working_dir
 
 FILE = """\
 canary:
-  run:
-    default_tag: filetag
-    timeout:
-      fast: 22
+  timeout:
+    fast: 22
+    long: 44
   environment:
     set:
       FROM_FILE: "file"
@@ -30,11 +29,11 @@ def test_dash_c_overrides_only_the_keys_it_names_in_a_dash_f_file(tmp_path, monk
     for name in ("FROM_FILE", "OVERRIDDEN", "FROM_E"):
         monkeypatch.delenv(name, raising=False)  # restored after the test
     (tmp_path / "f.yaml").write_text(FILE)
-    argv = ["-f", "f.yaml", "-c", "run:default_tag:clitag", "-e", "OVERRIDDEN=e", "-e", "FROM_E=e"]
+    argv = ["-f", "f.yaml", "-c", "timeout:long:33", "-e", "OVERRIDDEN=e", "-e", "FROM_E=e"]
     with config.override():
         config.set_main_options(make_argument_parser().parse_args(argv))
-        assert config.get("run:default_tag") == "clitag"
-        assert config.get("run:timeout:fast") == 22.0  # from the file, kept
+        assert config.get("timeout:long") == 33.0
+        assert config.get("timeout:fast") == 22.0  # from the file, kept
     assert (os.environ["FROM_FILE"], os.environ["OVERRIDDEN"], os.environ["FROM_E"]) == (
         "file",
         "e",
@@ -80,10 +79,10 @@ def test_tests_see_the_environment_section_of_every_source(tmp_path):
 
 def test_pop_removes_a_key_and_returns_its_value():
     cfg = Config(loadini=False)
-    cfg.set("run:default_tag", "mine")
-    assert cfg.pop("run:default_tag") == "mine"
-    assert cfg.get("run:default_tag") is None
-    assert cfg.pop("run:default_tag", "gone") == "gone"
+    cfg.set("timeout:mine", 7)
+    assert cfg.pop("timeout:mine") == 7.0
+    assert cfg.get("timeout:mine") is None
+    assert cfg.pop("timeout:mine", "gone") == "gone"
     assert cfg.pop("no:such:key") is None
 
 

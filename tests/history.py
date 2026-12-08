@@ -551,7 +551,7 @@ def test_find_cache_dir_uses_config_when_environment_absent(
     monkeypatch.setattr(
         store_mod.config,
         "get",
-        lambda key, *args, **kwargs: str(config_cache) if key == "run:cache:dir" else None,
+        lambda key, *args, **kwargs: str(config_cache) if key == "cache:dir" else None,
     )
 
     assert store_mod._find_cache_dir(tmp_path) == config_cache

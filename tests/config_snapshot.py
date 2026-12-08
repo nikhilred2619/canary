@@ -103,12 +103,12 @@ def test_request_node_json_helper_roundtrip():
 
 
 def test_run_cache_dir_config_default_is_none():
-    assert config.get("run:cache:dir") is None
+    assert config.get("cache:dir") is None
 
 
 def test_run_cache_dir_config_settable():
-    config.set("run:cache:dir", "/tmp/shared-canary-cache")
-    assert config.get("run:cache:dir") == "/tmp/shared-canary-cache"
+    config.set("cache:dir", "/tmp/shared-canary-cache")
+    assert config.get("cache:dir") == "/tmp/shared-canary-cache"
 
 
 def test_find_cache_dir_prefers_env_then_config_then_workspace_tag(tmp_path, monkeypatch):
@@ -122,9 +122,9 @@ def test_find_cache_dir_prefers_env_then_config_then_workspace_tag(tmp_path, mon
     monkeypatch.delenv("CANARY_CACHE_DIR", raising=False)
     assert find(start=ws) == ws / "cache"
 
-    # 2. A configured run:cache:dir takes precedence over the workspace tag.
+    # 2. A configured cache:dir takes precedence over the workspace tag.
     shared = tmp_path / "shared"
-    config.set("run:cache:dir", str(shared))
+    config.set("cache:dir", str(shared))
     assert find(start=ws) == shared
 
     # 3. CANARY_CACHE_DIR wins over everything.

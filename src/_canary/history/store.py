@@ -245,7 +245,7 @@ def _find_cache_dir(start: Path | None = None) -> Path | None:
 
     Resolution order:
     1. ``CANARY_CACHE_DIR`` environment variable
-    2. ``run:cache:dir`` config key
+    2. ``cache:dir`` config key
     3. Walk up from *start* for a ``WORKSPACE.TAG`` anchor → ``<anchor>/cache``
 
     The resolved path (and its source) is logged at DEBUG level the first time
@@ -260,10 +260,10 @@ def _find_cache_dir(start: Path | None = None) -> Path | None:
             logger.debug("Job cache dir (CANARY_CACHE_DIR): %s", cache_dir)
             _cache_dir_logged = True
         return cache_dir
-    if raw := config.get("run:cache:dir"):
+    if raw := config.get("cache:dir"):
         cache_dir = Path(raw)
         if not _cache_dir_logged:
-            logger.debug("Job cache dir (run:cache:dir config): %s", cache_dir)
+            logger.debug("Job cache dir (cache:dir config): %s", cache_dir)
             _cache_dir_logged = True
         return cache_dir
     d = start or Path.cwd()

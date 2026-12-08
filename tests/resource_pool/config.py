@@ -216,9 +216,9 @@ def test_a_new_workspace_keeps_dash_c_settings_but_not_resource_pool_requests(tm
     (tmp_path / "t.pyt").write_text("")
     with working_dir(str(tmp_path)):
         run = CanaryCommand("run")
-        run.add_default_args("-c", "resource_pool:cpus:2", "-c", "run:default_tag:mine")
+        run.add_default_args("-c", "resource_pool:cpus:2", "-c", "timeout:mine:7")
         cp = run("-w", ".", check=False)
     assert cp.returncode == 0
     stored = json.loads((tmp_path / ".canary" / "config.json").read_text())["canary"]
-    assert stored["run"]["default_tag"] == "mine"
+    assert stored["timeout"]["mine"] == 7.0
     assert "resource_pool" not in stored

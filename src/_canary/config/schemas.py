@@ -93,19 +93,68 @@ workspace_schema = Schema(
     }
 )
 
-run_schema = Schema(
-    {
-        Optional("default_tag"): str,
-        Optional("timeout"): {Optional(str): Use(time_in_seconds)},
-        Optional("cache"): {Optional("dir"): optional_str},
-    }
-)
+#: Paths of the dissolved ``run`` section and the paths that replace them.
+MOVED_PATHS = {"run:timeout": "timeout", "run:cache": "cache"}
+
+_warned: set[str] = set()
+
+
+def _deprecated(old: str, message: str) -> None:
+    if old not in _warned:
+        _warned.add(old)
+        logger.warning(f"{old} is deprecated: {message}")
+
+
+def moved_path(path: str) -> str:
+    """*path*, with a prefix in :data:`MOVED_PATHS` replaced (with a warning) by its new one."""
+    for old, new in MOVED_PATHS.items():
+        if path == old or path.startswith(f"{old}:"):
+            _deprecated(old, f"use {new}")
+            return new + path[len(old) :]
+    return path
+
+
+def migrate_run_section(data: Any) -> Any:
+    """*data*, with the settings of a ``run`` section moved to where they now live.
+
+    ``run:timeout`` and ``run:cache`` become ``timeout`` and ``cache``; a setting given at
+    both paths keeps the new path's value.  ``run:default_tag`` is dropped.
+    """
+    if not isinstance(data, dict) or "run" not in data:
+        return data
+    data = dict(data)
+    run = data.pop("run")
+    if not isinstance(run, dict):
+        raise SchemaError(f"run: expected a mapping, got {run!r}")
+    for key, value in run.items():
+        if key in ("timeout", "cache"):
+            _deprecated(f"run:{key}", f"use {key}")
+            current = data.get(key)
+            if isinstance(value, dict) and isinstance(current, dict):
+                value = {**value, **current}
+            elif current is not None:
+                value = current
+            data[key] = value
+        elif key == "default_tag":
+            _deprecated("run:default_tag", "it is ignored; a run without a path runs every test")
+        else:
+            raise SchemaError(f"run:{key} is not a configuration setting")
+    return data
+
+
+class ConfigSchema(Schema):
+    """The configuration schema; it reads a ``run`` section's settings at their new paths."""
+
+    def validate(self, data: typing.Any, **kwargs: typing.Any):
+        if kwargs.pop("is_root_eval", True):
+            data = migrate_run_section(data)
+        return super().validate(data, is_root_eval=False, **kwargs)
 
 
 plugin_schema = Schema({"name": str, Optional("path"): str})
 
 
-config_schema = Schema(
+config_schema = ConfigSchema(
     {
         Optional("debug"): Use(boolean),
         Optional("log_level"): Use(log_level_name),
@@ -114,7 +163,8 @@ config_schema = Schema(
         Optional("plugins"): [Or(str, plugin_schema)],
         Optional("environment"): environment_schema,
         Optional("scratch"): any_schema,
-        Optional("run"): run_schema,
+        Optional("timeout"): {Optional(str): Use(time_in_seconds)},
+        Optional("cache"): {Optional("dir"): optional_str},
         Optional("paths"): {Optional("remap"): [{"from": str, "to": str}]},
         Optional("system"): any_schema,
         Optional("aliases"): {str: str},

@@ -34,6 +34,7 @@ from ..workspace.workspace import Workspace
 from .collect import CollectOptions
 from .options import field
 from .options import install
+from .pathspec import ALL_TAG
 from .pathspec import RequestNode
 from .pathspec import TagRequest
 from .pathspec import resolve_pathspec
@@ -105,7 +106,7 @@ class RunOptions(SelectionFilters, CollectOptions):
     """What to run, and how.
 
     ``pathspec`` names the tests: paths to scan, a selection tag, spec ids, or paths in a
-    results view (``run:default_tag`` if empty).
+    results view (every test if empty).
     """
 
     tag: str | None = field(
@@ -227,11 +228,11 @@ def wipe_workspace(work_tree: str) -> Workspace:
 
 
 def resolve_request(options: RunOptions) -> RequestNode:
-    """The request *options*' pathspec names: ``run:default_tag`` if it names none."""
+    """The request *options*' pathspec names: every test if it names none."""
     request = resolve_pathspec(options.pathspec, options.paths_file)
     if request is None or (isinstance(request, TagRequest) and not request.value):
-        request = TagRequest(value=config.get("run:default_tag"))
-        logger.trace(f"no pathspec; running default tag {request.value!r}")
+        request = TagRequest(value=ALL_TAG)
+        logger.trace("no pathspec; running every test")
     return request
 
 
@@ -275,7 +276,7 @@ def run(options: RunOptions) -> int:
     """
     install(options)
     if options.timeout:
-        config.set("run:timeout", dict(options.timeout))
+        config.set("timeout", dict(options.timeout))
     request = resolve_request(options)
     logger.trace(f"run: {request.kind} request, wipe={options.wipe}")
     work_tree = os.getcwd()

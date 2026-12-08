@@ -33,6 +33,8 @@ from ..util.rich import set_color_when
 from ..workspace import locator
 from .schemas import config_schema
 from .schemas import environment_variable_schema
+from .schemas import migrate_run_section
+from .schemas import moved_path
 from .schemas import plugin_schema
 
 invocation_dir = os.getcwd()
@@ -74,18 +76,15 @@ def default_config_values() -> dict[str, Any]:
         "workspace": {
             "view": {"name": "TestResults", "mode": "symlink", "when": "always", "only": "all"}
         },
-        "run": {
-            "default_tag": ":all:",
-            "timeout": {
-                "session": -1.0,
-                "multiplier": 1.0,
-                "fast": 120.0,
-                "default": 300.0,
-                "long": 900.0,
-                "queue": 4.0 * 60.0 * 60.0,
-            },
-            "cache": {"dir": None},
+        "timeout": {
+            "session": -1.0,
+            "multiplier": 1.0,
+            "fast": 120.0,
+            "default": 300.0,
+            "long": 900.0,
+            "queue": 4.0 * 60.0 * 60.0,
         },
+        "cache": {"dir": None},
         "scratch": {},
         "paths": {"remap": []},
         "system": {
@@ -302,7 +301,7 @@ class Config:
         return getattr(self.options, name, default)
 
     def get(self, path: str, default: Any = None) -> Any:
-        parts = process_config_path(path)
+        parts = process_config_path(moved_path(path))
         if parts[0] == "config":
             # Legacy support for top level config key
             parts = parts[1:]
@@ -319,7 +318,7 @@ class Config:
 
     def pop(self, path: str, default: Any = None) -> Any:
         """Remove the key at *path* and return its value, or *default* if it is not set."""
-        parts = process_config_path(path)
+        parts = process_config_path(moved_path(path))
         if parts[0] == "config":
             parts = parts[1:]
         parent: Any = self.data
@@ -439,8 +438,7 @@ class Config:
 
         # Put timeouts passed on the command line into the regular configuration
         if t := getattr(args, "timeout", None):
-            runcfg: dict[str, Any] = data.setdefault("run", {})
-            timeouts: dict[str, float] = runcfg.setdefault("timeout", {})
+            timeouts: dict[str, float] = data.setdefault("timeout", {})
             for key, val in t.items():
                 timeouts[key] = float(val)
 
@@ -525,6 +523,7 @@ def get_config_scope_data(scope: ConfigScopes) -> dict[str, Any]:
     data: dict[str, Any] = {}
     file = get_scope_filename(scope)
     if file is not None and (fd := read_config_file(file)):
+        fd = migrate_run_section(fd)
         # Validate each scope on its own so errors name the file they came from.
         validate_config(fd, source=f"{scope} configuration file {file}")
         data.update(fd)

@@ -228,7 +228,7 @@ def _redirect(
     # workspace root to the workspace tag.  That walk fails below the prefix, so
     # pin the cache location for this process and the workers it spawns.
     saved = os.environ.get("CANARY_CACHE_DIR")
-    set_cache_env = saved is None and not config.get("run:cache:dir")
+    set_cache_env = saved is None and not config.get("cache:dir")
     if set_cache_env:
         os.environ["CANARY_CACHE_DIR"] = str(cache_dir)
 

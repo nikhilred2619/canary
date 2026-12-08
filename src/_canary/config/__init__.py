@@ -57,7 +57,7 @@ def timeout_multiplier() -> float:
     if cli_timeouts := _config.getoption("timeout"):
         if t := cli_timeouts.get("multiplier"):
             return float(t)
-    if t := _config.get("run:timeout:multiplier"):
+    if t := _config.get("timeout:multiplier"):
         return float(t)
     return 1.0
 

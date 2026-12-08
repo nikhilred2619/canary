@@ -89,7 +89,7 @@ def canary_addconfig(config: canary.Config):
 
 @canary.hookimpl
 def canary_configure(config: canary.Config):
-    config.set("run:timeout:ctest", 1500.0)
+    config.set("timeout:ctest", 1500.0)
 
 
 @canary.hookimpl(specname="canary_addoption")

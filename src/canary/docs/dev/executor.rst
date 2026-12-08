@@ -67,7 +67,7 @@ either, the remaining jobs can never run, and they are marked ``BLOCKED``.
 ``Empty`` switches the loop to draining: it waits for the jobs in flight, then
 returns.
 
-The session timeout (``run:timeout:session``) is checked on every pass.
+The session timeout (``timeout:session``) is checked on every pass.
 Exceeding it terminates all jobs and raises ``TimeoutError``. A
 ``canary.kill`` file in the session directory stops the run in the same way.
 SIGTERM and SIGHUP raise ``SessionTerminated``.

@@ -1,6 +1,6 @@
 # Changelog
 
-## 26.12.8: resource-pool configuration, session config.json, finish hooks after failures, environment variables for config sections, exec prefix setting, exec prefix under flux and canary exec, node id lists, -r requests a pool
+## 26.12.8: resource-pool configuration, session config.json, finish hooks after failures, environment variables for config sections, exec prefix setting, exec prefix under flux and canary exec, node id lists, -r requests a pool, timeout and cache sections
 
 Breaking changes:
 
@@ -19,6 +19,12 @@ Breaking changes:
 
 Other changes:
 
+- **The `run` configuration section is deprecated.**  Its timeouts are the top-level
+  `timeout` section and its cache directory is `cache:dir`; `run:timeout` and `run:cache`
+  are still read, with a warning, for this release.  `run:default_tag` is ignored, with
+  a warning: a run that names no tests runs every test.
+- **`CANARY_TIMEOUT_<KEY>` sets `timeout:<key>`.**  Before, these environment variables
+  had no effect.
 - **`-r`, `--enable-hyperthreads` and `--oversubscribe` apply only to the invocation that
   gives them.**  Processes that get the session's configuration (workers, batches, jobs)
   no longer apply `-r` and `--oversubscribe` a second time.  A saved pool keeps

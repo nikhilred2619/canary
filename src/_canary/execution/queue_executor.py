@@ -603,7 +603,7 @@ class ResourceQueueExecutor:
 
         logger.info(f"[bold]Starting[/] process pool with max {self.max_workers} workers")
 
-        session_timeout = float(config.get("run:timeout:session", -1))
+        session_timeout = float(config.get("timeout:session", -1))
         qrank, qsize = 0, len(self.queue)
         start = time.time()
 

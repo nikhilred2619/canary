@@ -402,7 +402,7 @@ class Engine:
         selector.add_rule(rerun.RerunRule(strategy=only))
         timeout = config.get_timeout_option("session")
         if timeout is None:
-            timeout = config.get("run:timeout:session")
+            timeout = config.get("timeout:session")
         if timeout is not None and float(timeout) >= 0.0:
             if fac := config.get_timeout_option("multiplier"):
                 timeout *= fac

@@ -687,11 +687,11 @@ def default_timeout(keywords: list[str]) -> float:
         elif t := cli_timeouts.get("default"):
             return float(t)
     for keyword in keywords:
-        if t := config.get(f"run:timeout:{keyword}"):
+        if t := config.get(f"timeout:{keyword}"):
             return float(t)
-    if t := config.get("run:timeout:all"):
+    if t := config.get("timeout:all"):
         return float(t)
-    return float(config.get("run:timeout:default"))
+    return float(config.get("timeout:default"))
 
 
 def ceil_div(a: int, b: int) -> int:

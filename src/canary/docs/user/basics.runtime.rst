@@ -96,12 +96,11 @@ the cache safe for:
 * multiple HPC batch jobs sharing a single cache directory on a network filesystem.
 
 To share a cache across workspaces or batch invocations, point all of them at the same directory
-using the ``run.cache.dir`` configuration key or the ``CANARY_CACHE_DIR`` environment variable:
+using the ``cache:dir`` configuration key or the ``CANARY_CACHE_DIR`` environment variable:
 
 .. code-block:: yaml
 
-   run:
-     cache:
-       dir: /shared/filesystem/path/to/cache
+   cache:
+     dir: /shared/filesystem/path/to/cache
 
 See :ref:`configuration-sections` for the full resolution order.

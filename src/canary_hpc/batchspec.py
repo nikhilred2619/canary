@@ -252,7 +252,7 @@ class TestBatch(BaseJob):
     def timeout_multiplier(self) -> float:
         if t := canary.config.get_timeout_option("multiplier"):
             return float(t)
-        elif t := canary.config.get("run:timeout:multiplier"):
+        elif t := canary.config.get("timeout:multiplier"):
             return float(t)
         return 1.0
 

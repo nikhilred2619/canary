@@ -21,7 +21,7 @@ if __name__ == "__main__":
     file = Path(os.environ["CANARYCFGFILE"])
     assert "CANARYCFG64" not in os.environ, "the configuration is passed by file"
     assert file.name == "config.json" and file.parent.parent.name == "sessions", file
-    assert json.loads(file.read_text())["data"]["run"]["default_tag"] == "mine"
+    assert json.loads(file.read_text())["data"]["timeout"]["mine"] == 7.0
 """
 
 
@@ -30,7 +30,7 @@ def test_a_job_loads_its_session_configuration_file(tmp_path):
     (tmp_path / "t" / "env.pyt").write_text(JOB)
     with working_dir(str(tmp_path)):
         run = CanaryCommand("run")
-        run.add_default_args("-c", "run:default_tag:mine")
+        run.add_default_args("-c", "timeout:mine:7")
         cp = run("-w", "t", check=False, capture_output=True, text=True)
     assert cp.returncode == 0, cp.stdout + cp.stderr
     (session,) = (tmp_path / ".canary" / "sessions").iterdir()
@@ -43,7 +43,7 @@ def test_a_layer_is_its_base_with_its_data_merged_over(tmp_path, monkeypatch):
     base = tmp_path / "session" / "config.json"
     base.parent.mkdir()
     with config.override():
-        config.set("run:default_tag", "base")
+        config.set("timeout:mine", 8)
         config.save(base)
     pool = {"nodes": [{"id": "b0", "resources": {"cpus": [{"id": "0", "slots": 1}]}}]}
     layer = tmp_path / "session" / "batches" / "1" / "config.json"
@@ -52,7 +52,7 @@ def test_a_layer_is_its_base_with_its_data_merged_over(tmp_path, monkeypatch):
     layer.write_text(json.dumps({"layer_of": rel, "data": {"resource_pool": pool}}))
 
     snapshot = read_snapshot_file(layer)
-    assert snapshot["data"]["run"]["default_tag"] == "base"
+    assert snapshot["data"]["timeout"]["mine"] == 8.0
     assert snapshot["data"]["resource_pool"]["nodes"][0]["id"] == "b0"
     assert "resource_manager" not in snapshot  # the pool is built from the layer's
     with config.override():
