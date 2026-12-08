@@ -72,7 +72,6 @@ class FluxRun:
 
         from . import app
 
-        parser.set_defaults(flux_direct_run=True)
         add_arguments(parser.add_argument_group("flux options"), app.FluxOptions)
 
         from _canary.cli.run import Run
@@ -111,7 +110,7 @@ class FluxExec:
 
     @staticmethod
     def setup_parser(parser: "Parser") -> None:
-        parser.set_defaults(banner_default=False, flux_exec=True, flux_direct_run=False)
+        parser.set_defaults(banner_default=False)
         parser.add_argument("--session", required=True, help="Run the job in this session")
         parser.add_argument("spec", help="Run this spec ID")
 
@@ -121,96 +120,96 @@ class FluxExec:
         return app.exec_job(args.spec, args.session)
 
 
-@hookimpl(tryfirst=True)
-def canary_resource_pool_fill(config: "CanaryConfig") -> dict[str, Any] | None:
+class FluxConductor:
+    """The hooks of one ``canary flux run``: its resource pool and its jobs' execution.
+
+    ``canary flux run`` registers it (:meth:`register`); ``canary flux exec`` does not.
     """
-    Create a Canary resource pool from the root Flux/hpc_connect backend.
 
-    This is independent of canary_hpc. It activates for `canary flux run`.
-    """
-    if config.getoption("flux_exec", False):
-        return None
+    def register(self, pluginmanager: canary.CanaryPluginManager) -> None:
+        pluginmanager.register(self, "canary_flux_conductor")
 
-    if not config.getoption("flux_direct_run", False):
-        return None
+    @hookimpl(tryfirst=True)
+    def canary_resource_pool_fill(self, config: "CanaryConfig") -> dict[str, Any] | None:
+        """Create a Canary resource pool from the root Flux/hpc_connect backend.
 
-    import hpc_connect
+        This is independent of canary_hpc.
+        """
+        import hpc_connect
 
-    backend = hpc_connect.get_backend("flux")
-    resources_per_node = _flux_resources_per_node(backend)
-    nodes: list[dict[str, Any]] = []
-    node_count: int = int(config.getoption("flux_nodes") or backend.node_count)
-    for i in range(node_count):
-        resources: dict[str, list[dict[str, Any]]] = {}
-        for rtype, count in sorted(resources_per_node.items()):
-            resources[rtype] = _resource_specs(count, rtype=rtype)
-        nodes.append({"id": str(i), "resources": resources})
-    pool = {
-        "allow_multinode": True,
-        "additional_properties": {
-            "source": "canary_flux",
-            "backend": backend.name,
-            "node_count": node_count,
-            **{f"{rtype}_per_node": count for rtype, count in resources_per_node.items()},
-        },
-        "nodes": nodes,
-    }
-    logger.debug("Created Flux resource pool from backend %s", backend.name)
-    return pool
+        backend = hpc_connect.get_backend("flux")
+        resources_per_node = _flux_resources_per_node(backend)
+        nodes: list[dict[str, Any]] = []
+        node_count: int = int(config.getoption("flux_nodes") or backend.node_count)
+        for i in range(node_count):
+            resources: dict[str, list[dict[str, Any]]] = {}
+            for rtype, count in sorted(resources_per_node.items()):
+                resources[rtype] = _resource_specs(count, rtype=rtype)
+            nodes.append({"id": str(i), "resources": resources})
+        pool = {
+            "allow_multinode": True,
+            "additional_properties": {
+                "source": "canary_flux",
+                "backend": backend.name,
+                "node_count": node_count,
+                **{f"{rtype}_per_node": count for rtype, count in resources_per_node.items()},
+            },
+            "nodes": nodes,
+        }
+        logger.debug("Created Flux resource pool from backend %s", backend.name)
+        return pool
 
+    @hookimpl(tryfirst=True)
+    def canary_runtests(self, runner: "Runner") -> bool:
+        from hpcc_flux.allocation import FluxAllocation  # type: ignore[import-untyped]
 
-@hookimpl(tryfirst=True)
-def canary_runtests(runner: "Runner") -> bool | None:
-    from hpcc_flux.allocation import FluxAllocation  # type: ignore[import-untyped]
+        from .executor import FluxDirectExecutor
 
-    from .executor import FluxDirectExecutor
+        node_count = allocation_node_count(runner.jobs)
+        queue_timeout = allocation_queue_timeout()
+        time_limit = allocation_time_limit()
 
-    if not canary.config.getoption("flux_direct_run", False):
-        return None
+        logger.info(
+            "[bold]Starting[/] Flux allocation for %d jobs: nodes=%d, "
+            "queue_timeout=%.1fs, time_limit=%.1fs",
+            len(runner.jobs),
+            node_count,
+            queue_timeout,
+            time_limit,
+        )
 
-    node_count = allocation_node_count(runner.jobs)
-    queue_timeout = allocation_queue_timeout()
-    time_limit = allocation_time_limit()
+        alloc_args: list[str] = []
+        if time_limit:
+            alloc_args.append(f"--time-limit={minutes(time_limit)}")
+        if extra_alloc_args := canary.config.getoption("flux_alloc_args"):
+            alloc_args.extend(extra_alloc_args)
 
-    logger.info(
-        "[bold]Starting[/] Flux allocation for %d jobs: nodes=%d, "
-        "queue_timeout=%.1fs, time_limit=%.1fs",
-        len(runner.jobs),
-        node_count,
-        queue_timeout,
-        time_limit,
-    )
+        allocation_requested_at = time.time()
+        allocation_granted_at: float = -1.0
+        allocation = FluxAllocation(nodes=node_count)
+        pm = logger.progress_monitor("[bold]Waiting[/] for Flux allocation")
+        try:
+            with allocation.open(alloc_args, timeout=queue_timeout) as alloc:
+                pm.done()
+                allocation_granted_at = time.time()
+                logger.info(
+                    "[bold]Flux allocation active[/]: jobid=%s uri=%s", alloc.jobid, alloc.uri
+                )
 
-    alloc_args: list[str] = []
-    if time_limit:
-        alloc_args.append(f"--time-limit={minutes(time_limit)}")
-    if extra_alloc_args := canary.config.getoption("flux_alloc_args"):
-        alloc_args.extend(extra_alloc_args)
+                executor = FluxDirectExecutor(
+                    runner,
+                    time_limit=time_limit,
+                    allocation_requested_at=allocation_requested_at,
+                    allocation_granted_at=allocation_granted_at,
+                )
+                executor.run()
+        finally:
+            if allocation_granted_at < 0:
+                pm.done(status="failed")
 
-    allocation_requested_at = time.time()
-    allocation_granted_at: float = -1.0
-    allocation = FluxAllocation(nodes=node_count)
-    pm = logger.progress_monitor("[bold]Waiting[/] for Flux allocation")
-    try:
-        with allocation.open(alloc_args, timeout=queue_timeout) as alloc:
-            pm.done()
-            allocation_granted_at = time.time()
-            logger.info("[bold]Flux allocation active[/]: jobid=%s uri=%s", alloc.jobid, alloc.uri)
+        logger.info("[bold]Flux allocation closed[/]")
 
-            executor = FluxDirectExecutor(
-                runner,
-                time_limit=time_limit,
-                allocation_requested_at=allocation_requested_at,
-                allocation_granted_at=allocation_granted_at,
-            )
-            executor.run()
-    finally:
-        if allocation_granted_at < 0:
-            pm.done(status="failed")
-
-    logger.info("[bold]Flux allocation closed[/]")
-
-    return True
+        return True
 
 
 def allocation_queue_timeout() -> float:

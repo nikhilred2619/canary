@@ -56,11 +56,12 @@ class FluxRunOptions(FluxOptions, RunOptions):
 
 def run(options: FluxRunOptions) -> int:
     """Run the selected jobs inside a Flux allocation; return the session's exit code."""
+    from . import FluxConductor
     from . import allocation_queue_timeout
     from . import allocation_time_limit
 
     install(options)
-    setattr(canary.config.options, "flux_direct_run", True)
+    FluxConductor().register(canary.config.pluginmanager)
     logger.info(
         "[bold]Flux run requested[/]: nodes=%s, queue_timeout=%ss, time_limit=%ss",
         options.flux_nodes if options.flux_nodes is not None else "auto",
