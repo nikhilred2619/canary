@@ -76,3 +76,32 @@ def test_tests_see_the_environment_section_of_every_source(tmp_path):
         run.add_default_args("-f", "f.yaml", "-e", "FROM_E=e")
         cp = run("t", env=env, check=False, capture_output=True, text=True)
     assert cp.returncode == 0, cp.stdout + cp.stderr
+
+
+def test_pop_removes_a_key_and_returns_its_value():
+    cfg = Config(loadini=False)
+    cfg.set("run:default_tag", "mine")
+    assert cfg.pop("run:default_tag") == "mine"
+    assert cfg.get("run:default_tag") is None
+    assert cfg.pop("run:default_tag", "gone") == "gone"
+    assert cfg.pop("no:such:key") is None
+
+
+def test_a_section_environment_variable_sits_above_files_and_below_dash_c(tmp_path, monkeypatch):
+    from _canary.config.config import read_snapshot_file
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("CANARY_EXEC_PREFIX", "/from/env")
+    (tmp_path / "f.yaml").write_text("canary:\n  exec_prefix: /from/file\n")
+    with config.override():
+        config._config.load()  # ty: ignore[unresolved-attribute]
+        assert config.get("exec_prefix") == "/from/env"
+        config.set_main_options(make_argument_parser().parse_args(["-f", "f.yaml"]))
+        assert config.get("exec_prefix") == "/from/file"  # -f is given for this invocation
+        config.set_main_options(make_argument_parser().parse_args(["-c", "exec_prefix:/from/c"]))
+        assert config.get("exec_prefix") == "/from/c"
+        config.save(tmp_path / "config.json")
+    monkeypatch.setenv("CANARY_EXEC_PREFIX", "/changed")
+    with config.override():  # a process loading the snapshot does not read the variable
+        config._config._apply_snapshot(read_snapshot_file(tmp_path / "config.json"))  # ty: ignore[unresolved-attribute]
+        assert config.get("exec_prefix") == "/from/c"

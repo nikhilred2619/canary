@@ -47,6 +47,17 @@ not yet parsed when this hook fires.
    def canary_addconfig(config):
        config.add_section(name="my_plugin", schema=MY_SCHEMA)
 
+``env`` maps environment variables to the settings they set, above the configuration
+files and below ``-c`` and the command line.  A process that loads its configuration from
+a snapshot (an HPC batch, a job's nested ``canary``) does not read them.  The value is
+the variable's text, so the setting's schema must accept a string (``Use(float)`` for a
+number):
+
+.. code-block:: python
+
+   MY_SCHEMA = {"enabled": bool, "threshold": Use(float)}
+   config.add_section(name="my_plugin", schema=MY_SCHEMA, env={"MY_THRESHOLD": "my_plugin:threshold"})
+
 **canary_configure**: Validate and apply configuration after option parsing
 
 ``canary_configure`` fires after command-line arguments have been parsed.

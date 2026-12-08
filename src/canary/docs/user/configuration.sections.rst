@@ -130,6 +130,21 @@ This is primarily useful when multiple workspaces or HPC batch jobs share a sing
 on a network filesystem.  See :ref:`basics-runtimes` for details on cache locking and concurrent
 access.
 
+exec_prefix
+-----------
+
+.. code-block:: yaml
+
+   exec_prefix: /dev/shm/$USER  # (str or null) execute jobs below this path
+
+``exec_prefix`` executes each job below the given path (for example a node-local RAM disk
+or a burst buffer) and copies its results back to the session directory when the session
+finishes.  ``--exec-prefix`` sets it for one run and ``CANARY_EXEC_PREFIX`` overrides the
+configuration files.  Environment variables in it are expanded where the jobs run, so
+``'$SLURM_JOB_ID'`` resolves in the batch.  Under ``canary hpc run`` the jobs run in the
+batches: the parent keeps the setting under ``hpc:exec_prefix``, and each batch's
+configuration puts it back.
+
 history
 -------
 

@@ -107,14 +107,8 @@ def run(options: HPCRunOptions) -> int:
         f"hpc run: backend={backend} batchspec={options.hpc_batchspec} "
         f"batch_workers={options.hpc_batch_workers}"
     )
-    forward_exec_prefix()
+    # The jobs run in the batches, which get the setting back in their configuration.
+    canary.config.set("hpc:exec_prefix", canary.config.pop("exec_prefix", None))
     conductor = CanaryHPCConductor(backend=backend)
     conductor.register(canary.config.pluginmanager)
     return run_session(options)
-
-
-def forward_exec_prefix() -> None:
-    """Hand ``--exec-prefix`` to the batches: their jobs execute there, not here."""
-    exec_prefix = canary.config.getoption("exec_prefix")
-    setattr(canary.config.options, "hpc_exec_prefix", exec_prefix)
-    setattr(canary.config.options, "exec_prefix", None)

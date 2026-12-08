@@ -1,6 +1,6 @@
 # Changelog
 
-## 26.12.8: resource-pool configuration, session config.json, finish hooks after failures
+## 26.12.8: resource-pool configuration, session config.json, finish hooks after failures, environment variables for config sections, exec prefix setting
 
 Breaking changes:
 
@@ -27,6 +27,14 @@ Other changes:
   `canary_runteststart` raised (BROKEN) or whose `canary_runtest` raised (ERROR) skipped
   its finish hooks, so they could not clean up or take mitigation steps.  The job keeps
   its outcome and reason; a finish-hook failure is added to the reason.
+- **`config.add_section(name, schema, env={VAR: path})` maps environment variables onto a
+  plugin's settings,** above the configuration files and below `-c` and the command line.
+  A process that loads its configuration from a snapshot (a batch, a job) does not read
+  them.
+- **`--exec-prefix` is the `exec_prefix` setting.**  A configuration file can set it, and
+  `CANARY_EXEC_PREFIX` overrides the files as before.  `canary hpc run` keeps it for
+  its batches in their configuration instead of adding `--exec-prefix` to each batch's
+  command line.
 
 ## 26.12.7: rerunning a results directory, jobs after a blocked dependency, ctest compatibility, rc files, TUI logs, server inbox and signals, overlapping dependencies, smaller lock files, utility fixes, cli fixes, --snapshot-inputs deprecated, vvtest options on reruns, configuration fixes, history and resource-pool settings
 

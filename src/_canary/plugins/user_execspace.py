@@ -14,7 +14,7 @@ is left in place; its lifetime is up to the user or the system providing it.
 The feature is implemented entirely with hooks:
 
 ``canary_addoption``
-    Registers ``--exec-prefix`` on ``canary run``.
+    Registers ``--exec-prefix`` on ``canary run``; it sets ``exec_prefix``.
 
 ``canary_runtests_start``
     Redirects each job's :class:`~_canary.core.execspace.ExecutionSpace` so
@@ -39,10 +39,12 @@ prefix from colliding.  Environment variables and ``~`` in the prefix are
 expanded in the process that runs the jobs, so a quoted ``'$USER'`` resolves on
 the execution host.
 
-The redirect applies to the process in which ``canary_runtests_start`` fires
-with the option set.  A plugin that replaces ``canary_runtests`` to dispatch
-jobs to another process or host is responsible for forwarding
-``exec_prefix`` to the process that executes the jobs and clearing it locally.
+The prefix is the ``exec_prefix`` setting: ``--exec-prefix`` sets it for one
+run, ``CANARY_EXEC_PREFIX`` or a configuration file otherwise.  The redirect
+applies to the process in which ``canary_runtests_start`` fires with it set.  A
+plugin that replaces ``canary_runtests`` to dispatch jobs to another process or
+host moves the setting aside in its own configuration (``config.pop``) and puts
+it back in the configuration of the processes that execute the jobs.
 """
 
 import dataclasses
@@ -59,6 +61,7 @@ from ..util.hash import hashit
 from .hookspec import hookimpl
 
 if TYPE_CHECKING:
+    from ..config import Config
     from ..config.argparsing import Parser
     from ..core.job import Job
     from ..execution.runtest import Runner
@@ -66,7 +69,7 @@ if TYPE_CHECKING:
 
 logger = logging.get_logger(__name__)
 
-#: Environment variable providing a default for ``--exec-prefix``.
+#: Environment variable that sets ``exec_prefix``.
 EXEC_PREFIX_ENV = "CANARY_EXEC_PREFIX"
 
 #: Job variables whose leading entry is the job's execution directory
@@ -108,12 +111,21 @@ def add_exec_prefix_option(parser: "Parser", command: str | list[str]) -> None:
         metavar="PATH",
         command=command,
         group="execution location",
-        default=os.getenv(EXEC_PREFIX_ENV) or None,
+        config="exec_prefix",
         help="Execute jobs below PATH (e.g. a node-local RAM disk or burst buffer) and copy "
         "their results back to the session directory when the session finishes. "
         "Environment variables in PATH are expanded when the jobs run "
         f"[default: ${EXEC_PREFIX_ENV}]",
     )
+
+
+@hookimpl
+def canary_addconfig(config: "Config") -> None:
+    from schema import Or
+    from schema import Schema
+
+    schema = Schema(Or(str, type(None)))
+    config.add_section("exec_prefix", schema, env={EXEC_PREFIX_ENV: "exec_prefix"})
 
 
 @hookimpl
@@ -142,7 +154,7 @@ def session_exec_root(prefix: Path, workspace_root: Path, session: str) -> Path:
 @hookimpl(tryfirst=True)
 def canary_runtests_start(runner: "Runner") -> None:
     global _state
-    raw = config.getoption("exec_prefix")
+    raw = config.get("exec_prefix")
     if not raw:
         return
     if _state is not None:

@@ -24,6 +24,7 @@ if typing.TYPE_CHECKING:
     add_section = _config.add_section
     get = _config.get
     set = _config.set
+    pop = _config.pop
     data = _config.data
     file = _config.file
     save = _config.save

@@ -113,6 +113,9 @@ class Config:
         #: The file this configuration was saved to or loaded from: a session's or a batch's
         #: ``config.json``, which the jobs it runs load.
         self.file: str | None = None
+        #: Environment variable -> the configuration path it sets (``add_section(env=...)``).
+        self.section_env: dict[str, str] = {}
+        self._loaded = False
         if loadini:
             self.load()
 
@@ -136,8 +139,12 @@ class Config:
         for plugin in bootstrap.get("plugins", []):
             self._consider_persisted_plugin(plugin, base=base, source="merged configuration")
         self.pluginmanager.hook.canary_addconfig(config=self)
+        for var, path in self.section_env.items():
+            if var in os.environ:
+                data = merge_config(data, _nested(path, os.environ[var]))
         self.resource_manager.clear()
         self.data = validate_config(data, source="the merged configuration")
+        self._loaded = True
         # Applied here, by the configuration loaded from the scopes; a process loading a
         # snapshot inherits the environment its parent applied.
         self.apply_environment_mods(self.data.get("environment") or {})
@@ -312,8 +319,32 @@ class Config:
             value = value[key]
         return value
 
-    def add_section(self, name: str, schema: Schema) -> None:
+    def pop(self, path: str, default: Any = None) -> Any:
+        """Remove the key at *path* and return its value, or *default* if it is not set."""
+        parts = process_config_path(path)
+        if parts[0] == "config":
+            parts = parts[1:]
+        parent: Any = self.data
+        for key in parts[:-1]:
+            if not isinstance(parent, dict) or key not in parent:
+                return default
+            parent = parent[key]
+        if not isinstance(parent, dict) or parts[-1] not in parent:
+            return default
+        return parent.pop(parts[-1])
+
+    def add_section(self, name: str, schema: Schema, env: dict[str, str] | None = None) -> None:
+        """Add the configuration section *name*, validated by *schema*.
+
+        *env* maps environment variables to the configuration paths they set, above the
+        configuration files and below ``-c`` and the command line.  A process that loads
+        its configuration from a snapshot (a batch, a job) does not read them.
+        """
         config_schema._schema.update({Optional(name): schema})
+        for var, path in (env or {}).items():
+            self.section_env[var] = path
+            if self._loaded and var in os.environ and self.get(path) is None:
+                self.set(path, os.environ[var])
 
     def set(self, path: str, value: Any, *, replace: bool = False) -> None:
         parts = process_config_path(path)
@@ -448,6 +479,13 @@ class Config:
         # Deprecated method still used by some applications
         data = config_schema.validate(data)
         self.data = merge_config(self.data, data)
+
+
+def _nested(path: str, value: Any) -> dict[str, Any]:
+    data: Any = value
+    for key in reversed(process_config_path(path)):
+        data = {key: data}
+    return data
 
 
 def read_snapshot_file(path: str | Path) -> dict[str, Any]:

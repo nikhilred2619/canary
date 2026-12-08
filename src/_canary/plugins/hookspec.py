@@ -271,7 +271,8 @@ def canary_addconfig(config: "CanaryConfig") -> None:
     batch child restores configuration from a snapshot.  This makes it the
     correct place to:
 
-    * Register a config section with a schema via ``config.add_section()``.
+    * Register a config section with a schema via ``config.add_section()``,
+      optionally with the environment variables that set its keys (``env=``).
     * Register additional plugin objects that must be present in every
       execution context (worker processes, HPC batch children).
 

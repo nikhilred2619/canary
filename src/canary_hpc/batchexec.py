@@ -112,7 +112,9 @@ class HPCConnectRunner:
         else:
             layer = canary.config.snapshot()
             layer.pop("resource_manager")
-            layer["data"] = merge_config(layer["data"], pool)
+            data = layer["data"] = merge_config(layer["data"], pool)
+        if exec_prefix := canary.config.get("hpc:exec_prefix"):
+            data["exec_prefix"] = exec_prefix
         with open(f, "w") as fh:
             fh.write(json_helper.dumps(layer, indent=2))
         variables[canary.config.CONFIG_ENV_FILENAME] = str(f)
@@ -696,8 +698,4 @@ class HPCConnectBatchRunner(HPCConnectRunner):
                 f"--workspace={batch.workspace.dir}",
             ]
         )
-        if exec_prefix := canary.config.getoption("hpc_exec_prefix"):
-            # Quoted, so environment variables (e.g. $USER, $SLURM_JOB_ID) are
-            # expanded by canary on the execution host, not by the batch shell.
-            args.append(f"--exec-prefix={exec_prefix}")
         return shlex.join(args)
