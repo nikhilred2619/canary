@@ -69,7 +69,7 @@ class HistoryMode(str, Enum):
 
     @classmethod
     def get(cls) -> "HistoryMode":
-        """The ``history:mode`` setting (see :mod:`.hooks`); read/write if unset."""
+        """The ``history:mode`` setting (see :mod:`_canary.history.hooks`); read/write if unset."""
         return cls(config.get("history:mode") or cls.READWRITE.value)
 
     @property

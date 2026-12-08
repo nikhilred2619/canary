@@ -19,7 +19,7 @@ from ..util import yaml_helper as yaml
 from .base import CanarySubcommand
 
 if TYPE_CHECKING:
-    from ..config.argparsing import Parser
+    from .argparsing import Parser
 
 
 @hookimpl

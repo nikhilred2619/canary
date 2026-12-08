@@ -21,7 +21,7 @@ from .base import CanarySubcommand
 if TYPE_CHECKING:
     from rich.table import Table
 
-    from ..config.argparsing import Parser
+    from .argparsing import Parser
 
 logger = logging.get_logger(__name__)
 

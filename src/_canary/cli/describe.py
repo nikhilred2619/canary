@@ -16,10 +16,10 @@ from ..util.serialize import serialize
 from .base import CanarySubcommand
 
 if TYPE_CHECKING:
-    from ..config.argparsing import Parser
     from ..core.job import Job
     from ..core.jobspec import JobSpec
     from ..generation.generator import AbstractTestGenerator
+    from .argparsing import Parser
 
 
 @hookimpl

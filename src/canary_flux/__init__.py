@@ -16,7 +16,7 @@ from _canary.util.rich import bold
 from _canary.util.time import time_in_seconds
 
 if TYPE_CHECKING:
-    from _canary.config.argparsing import Parser
+    from _canary.cli.argparsing import Parser
     from _canary.config.config import Config as CanaryConfig
     from _canary.execution.runtest import Runner
 

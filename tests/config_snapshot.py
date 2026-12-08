@@ -14,7 +14,7 @@ from _canary import config
 from _canary.app.pathspec import RequestBuilder
 from _canary.app.pathspec import RequestNode
 from _canary.app.pathspec import ScanPathsRequest
-from _canary.config.argparsing import make_argument_parser
+from _canary.cli.argparsing import make_argument_parser
 from _canary.config.config import Config
 
 

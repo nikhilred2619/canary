@@ -57,7 +57,7 @@ lazily, on first use, with ``make_resource_pool``:
 #. ``canary_resource_pool_update`` lets plugins add to or change the pool.
    ``canary_amd`` and ``canary_nvidia`` add the GPUs they discover to a
    single-node pool without GPUs. ``--oversubscribe``
-   (``_canary.resource_pool.oversubscribe``, ``trylast``) multiplies slots,
+   (``_canary.resource_pool.hooks``, ``trylast``) multiplies slots,
    those of instances other plugins added included.
 
 ``-r``, ``--enable-hyperthreads`` and ``--oversubscribe`` are options that only

@@ -7,8 +7,8 @@
 import pytest
 
 from _canary import config
+from _canary.cli.argparsing import make_argument_parser
 from _canary.config import schemas
-from _canary.config.argparsing import make_argument_parser
 from _canary.config.config import ConfigError
 from _canary.core.jobspec import default_timeout
 

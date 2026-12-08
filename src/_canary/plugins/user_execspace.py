@@ -66,8 +66,8 @@ from ..util.hash import hashit
 from .hookspec import hookimpl
 
 if TYPE_CHECKING:
+    from ..cli.argparsing import Parser
     from ..config import Config
-    from ..config.argparsing import Parser
     from ..core.job import Job
     from ..execution.runtest import Runner
 

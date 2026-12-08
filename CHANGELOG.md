@@ -109,6 +109,10 @@ Other changes:
   pool (the session's `config.json`, `canary config show resource_pool`) lists each run of
   identical nodes as one entry, so an HPC session's configuration no longer holds every
   resource instance of every node of the cluster.
+- **`_canary.config.argparsing` is `_canary.cli.argparsing`,** and the registry of
+  built-in commands is `_canary.cli.commands`.  Plugins should keep using `canary.Parser`.
+  The results table and `--durations` are reported by `_canary.plugins.reporting`, and
+  `--oversubscribe` is registered by `_canary.resource_pool.hooks`.
 
 ## 26.12.7: rerunning a results directory, jobs after a blocked dependency, ctest compatibility, rc files, TUI logs, server inbox and signals, overlapping dependencies, smaller lock files, utility fixes, cli fixes, --snapshot-inputs deprecated, vvtest options on reruns, configuration fixes, history and resource-pool settings
 

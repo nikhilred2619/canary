@@ -13,7 +13,7 @@ from .base import CanarySubcommand
 from .collect import add_collect_arguments
 
 if TYPE_CHECKING:
-    from ..config.argparsing import Parser
+    from .argparsing import Parser
 
 logger = logging.get_logger(__name__)
 

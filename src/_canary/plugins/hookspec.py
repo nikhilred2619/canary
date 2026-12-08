@@ -12,8 +12,8 @@ import pluggy
 
 if TYPE_CHECKING:
     from ..api.dispatch import EndpointRegistry
+    from ..cli.argparsing import Parser
     from ..cli.base import CanarySubcommand
-    from ..config.argparsing import Parser
     from ..config.config import Config as CanaryConfig
     from ..core.job import Job
     from ..engine.selector import RuntimeSelector
@@ -58,7 +58,7 @@ def canary_addoption(parser: "Parser") -> None:
 
     Args:
       parser: To add command line options, call
-        :py:func:`parser.add_argument(...) <config.argparsing.Parser.add_argument>`.
+        :py:func:`parser.add_argument(...) <_canary.cli.argparsing.Parser.add_argument>`.
 
     Options can later be accessed through the :py:class:`config <canary.Config>` object:
 
@@ -83,7 +83,7 @@ def canary_addcommand(parser: "Parser") -> None:
 
     Args:
       parser: To add a command, call
-        :py:func:`parser.add_command(...) <config.argparsing.Parser.add_command>`.
+        :py:func:`parser.add_command(...) <_canary.cli.argparsing.Parser.add_command>`.
 
     .. note::
         The command should be a subclass of :py:class:`canary.CanarySubcommand`

@@ -22,7 +22,7 @@ from .select import GROUP as SELECTION
 from .select import add_selection_arguments
 
 if TYPE_CHECKING:
-    from ..config.argparsing import Parser
+    from .argparsing import Parser
 
 
 @hookimpl

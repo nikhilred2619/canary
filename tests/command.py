@@ -371,7 +371,7 @@ def test_pager_page_writes_when_not_paging(monkeypatch, capsys):
 
 
 def test_global_no_pager_flag_parses():
-    from _canary.config.argparsing import make_argument_parser
+    from _canary.cli.argparsing import make_argument_parser
 
     ap = make_argument_parser()
     assert ap.parse_args(["--no-pager"]).no_pager is True

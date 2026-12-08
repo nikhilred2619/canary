@@ -20,8 +20,8 @@ from ..util import logging
 from .base import CanarySubcommand
 
 if TYPE_CHECKING:
-    from ..config.argparsing import Parser
     from ..config.config import Config
+    from .argparsing import Parser
 
 logger = logging.get_logger(__name__)
 

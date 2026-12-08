@@ -16,7 +16,7 @@ from .base import CanarySubcommand
 
 if TYPE_CHECKING:
     from ..app.annotate import AnnotationRecord
-    from ..config.argparsing import Parser
+    from .argparsing import Parser
 
 
 @hookimpl

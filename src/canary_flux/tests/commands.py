@@ -7,7 +7,7 @@ import argparse
 import pytest
 
 import canary_flux
-from _canary.config.argparsing import Parser
+from _canary.cli.argparsing import Parser
 
 
 def test_flux_command_dispatch_run(monkeypatch):

@@ -13,7 +13,7 @@ from typing import Any
 import canary
 from _canary.cli.run import Run
 from _canary.plugins.user_execspace import add_exec_prefix_option
-from _canary.resource_pool.oversubscribe import add_oversubscribe_option
+from _canary.resource_pool.hooks import add_oversubscribe_option
 from _canary.util.rich import bold
 
 from .argparsing import CANARY_HPC_ALLOW_HYPERTHREADING_ENV

@@ -18,7 +18,7 @@ from ..util import logging
 from .store import MODES
 
 if TYPE_CHECKING:
-    from ..config.argparsing import Parser
+    from ..cli.argparsing import Parser
     from ..config.config import Config
 
 logger = logging.get_logger(__name__)

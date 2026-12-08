@@ -15,13 +15,15 @@ from ..util import cpu_count
 from ..util import logging
 from ..util import yaml_helper as yaml
 from . import modifiers
+from .oversubscribe import oversubscribe
 from .rpool import Outcome
 from .schemas import resource_pool_schema
 
 if TYPE_CHECKING:
+    from ..cli.argparsing import Parser
     from ..config import Config as CanaryConfig
-    from ..config.argparsing import Parser
     from ..core.job import Job
+    from .rpool import ResourcePool
 
 
 logger = logging.get_logger(__name__)
@@ -67,6 +69,36 @@ def canary_addoption(parser: "Parser") -> None:
         help="Include hyperthreads in resource detection [default: %(default)s]",
     )
     parser.add_argument("--gpu-backend", type=_deprecated_gpu_backend, help=argparse.SUPPRESS)
+
+
+def add_oversubscribe_option(parser: "Parser", command: str | tuple[str, ...]) -> None:
+    """Add ``--oversubscribe`` to the *command* subparser(s).
+
+    For plugins whose run-like subcommands build their own parser.  Call it from a
+    ``canary_addoption`` implementation.
+    """
+    parser.add_argument(
+        "--oversubscribe",
+        dest="resource_pool_oversubscribe",
+        action=update_action,
+        type=resource_t,
+        metavar="TYPE=N",
+        command=command,
+        group="resource control",
+        help="Apply the multiplier N to the number of slots available "
+        "per resource instance of type TYPE",
+    )
+
+
+@hookimpl(specname="canary_addoption")
+def add_oversubscribe_options(parser: "Parser") -> None:
+    add_oversubscribe_option(parser, command=("run", "config"))
+
+
+# trylast: the slots of every instance other plugins add (discovered GPUs) are multiplied.
+@hookimpl(trylast=True)
+def canary_resource_pool_update(config: "CanaryConfig", pool: "ResourcePool") -> None:
+    oversubscribe(pool, config.getoption("resource_pool_oversubscribe") or {})
 
 
 @hookimpl

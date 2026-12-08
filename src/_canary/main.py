@@ -15,9 +15,9 @@ from typing import Any
 
 from . import config
 from .app import lifecycle
+from .cli.argparsing import Parser
+from .cli.argparsing import make_argument_parser
 from .config import ConfigError
-from .config.argparsing import Parser
-from .config.argparsing import make_argument_parser
 from .stop import SessionTerminated
 from .stop import StopExecution
 from .util import logging

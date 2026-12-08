@@ -19,8 +19,7 @@ from typing import Literal
 import rich
 
 from .. import config
-from ..config.argparsing import Parser
-from ..execution import runtest
+from ..cli.argparsing import Parser
 from ..generation.generator import AbstractTestGenerator
 from ..third_party.monkeypatch import monkeypatch
 from ..util import logging
@@ -28,10 +27,11 @@ from ..util.query_data import load_query_data
 from ..util.string import pluralize
 from ..util.term import terminal_size
 from ..workspace.session import Session
+from . import reporting
 from .hookspec import hookimpl
 
 if TYPE_CHECKING:
-    from ..config.argparsing import Parser
+    from ..cli.argparsing import Parser
     from ..core.job import Job
     from ..workspace.session import Session
 
@@ -198,17 +198,35 @@ def _archive(session: Session, dest: Path) -> None:
                     tf.add(path, arcname=str(relpath), recursive=True)
 
 
+# ---- SESSION SUMMARY
 @hookimpl(specname="canary_sessionfinish")
 def print_session_summary(session: Session) -> None:
     try:
-        duration = -1.0
-        if session.started_on > datetime.min and session.finished_on > datetime.min:
-            duration = (session.finished_on - session.started_on).total_seconds()
-        runtest.print_session_summary(
-            session.ran or session.jobs, duration=duration, returncode=session.returncode
-        )
+        reporting.print_session_summary(session)
     except Exception:
         logger.exception("Failed to print the summary of session %s", session.name)
+
+
+# ---- DURATIONS
+@hookimpl(specname="canary_addoption")
+def add_durations_option(parser: "Parser") -> None:
+    parser.add_argument(
+        "--durations",
+        nargs="?",
+        type=int,
+        const=10,
+        metavar="N",
+        group="output",
+        command="run",
+        help="Show N slowest test durations (N<0 for all) [default: 10]",
+    )
+
+
+# tryfirst: the table comes before the session's results table.
+@hookimpl(specname="canary_sessionfinish", tryfirst=True)
+def print_slowest_durations(session: Session) -> None:
+    if N := config.getoption("durations"):
+        reporting.print_durations(list(session.ran or session.jobs), N)
 
 
 # ---- OUTPUT CAPTURING

@@ -72,8 +72,8 @@ from .learn import execute_capabilities_query
 from .learn import execute_skills_query
 
 if TYPE_CHECKING:
-    from ..config.argparsing import Parser
     from ..workspace.workspace import Workspace
+    from .argparsing import Parser
 
 
 # ---------------------------------------------------------------------------

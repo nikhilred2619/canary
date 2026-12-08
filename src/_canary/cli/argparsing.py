@@ -23,7 +23,7 @@ from ..util.rich import colorize
 from ..util.term import terminal_size
 
 if TYPE_CHECKING:
-    from ..cli.base import CanarySubcommand
+    from .base import CanarySubcommand
 
 stat_names = pstats.Stats.sort_arg_dict_default
 
@@ -371,7 +371,7 @@ def identity(arg):
 
 
 def known_commands() -> list[str]:
-    from ..cli import plugins
+    from .commands import plugins
 
     return [p.__name__.split(".")[-1] for p in plugins]
 

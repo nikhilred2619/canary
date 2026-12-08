@@ -317,7 +317,7 @@ def test_history_environment_variables_set_history_mode(
 
 def test_history_mode_option_sets_the_setting() -> None:
     from _canary import config
-    from _canary.config.argparsing import make_argument_parser
+    from _canary.cli.argparsing import make_argument_parser
 
     parser = make_argument_parser()
     config.pluginmanager.hook.canary_addcommand(parser=parser)

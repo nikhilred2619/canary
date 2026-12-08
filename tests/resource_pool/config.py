@@ -9,7 +9,7 @@ import json
 import pytest
 
 from _canary import config
-from _canary.config.argparsing import make_argument_parser
+from _canary.cli.argparsing import make_argument_parser
 from _canary.config.config import merge_config
 from _canary.resource_pool import modifiers
 from _canary.resource_pool.rpool import ResourcePool

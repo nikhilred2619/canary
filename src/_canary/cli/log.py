@@ -16,9 +16,9 @@ from ..plugins.hookspec import hookimpl
 from .base import CanarySubcommand
 
 if TYPE_CHECKING:
-    from ..config.argparsing import Parser
     from ..core.job import Job
     from ..workspace.workspace import Workspace
+    from .argparsing import Parser
 
 
 @hookimpl

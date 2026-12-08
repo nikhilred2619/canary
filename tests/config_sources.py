@@ -7,7 +7,7 @@
 import os
 
 from _canary import config
-from _canary.config.argparsing import make_argument_parser
+from _canary.cli.argparsing import make_argument_parser
 from _canary.config.config import Config
 from _canary.testing import CanaryCommand
 from _canary.util.filesystem import working_dir

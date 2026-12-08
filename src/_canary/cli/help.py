@@ -9,7 +9,7 @@ from ..plugins.hookspec import hookimpl
 from .base import CanarySubcommand
 
 if TYPE_CHECKING:
-    from ..config.argparsing import Parser
+    from .argparsing import Parser
 
 
 @hookimpl
@@ -39,7 +39,7 @@ class Help(CanarySubcommand):
     @staticmethod
     def print_command_help(args: argparse.Namespace) -> None:
         from .. import config
-        from ..config.argparsing import make_argument_parser
+        from .argparsing import make_argument_parser
 
         parser = make_argument_parser(all=args.all)
         parser.add_main_epilog(parser)

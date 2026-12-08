@@ -59,6 +59,9 @@ RANK = {
 ISOLATED = {3}
 # Importable from anywhere; their own imports are limited by OUTGOING (if listed).
 FREE = {"events", "config", "plugins", "stop", "version", "third_party"}
+# Built-in plugin modules inside a package: like ``plugins``, they may import anything
+# (the command-line parser their ``canary_addoption`` takes, say).
+HOOK_MODULES = {"_canary.history.hooks", "_canary.resource_pool.hooks"}
 # Allowed targets for restricted packages: a package name or an exact module.
 OUTGOING = {
     "config": {"util", "_canary.workspace.locator"} | FREE,
@@ -131,7 +134,7 @@ def _imports(path: pathlib.Path):
 
 def _allowed(importer: str, imported: str) -> bool:
     src, dst = _package(importer), _package(imported)
-    if src == dst:
+    if src == dst or importer in HOOK_MODULES:
         return True
     if src in OUTGOING:
         allowed = OUTGOING[src]
@@ -165,9 +168,6 @@ def find_violations() -> dict[tuple[str, str], str]:
 # The workspace refactor removed every violation in its scope.  These remain outside it
 # (plan section 6) and each has a reason:
 KNOWN_VIOLATIONS: dict[tuple[str, str], str] = {
-    # The parser lists the CLI subcommands (known_commands) and types them.
-    ("_canary.config.argparsing", "_canary.cli"): "function",
-    ("_canary.config.argparsing", "_canary.cli.base"): "type",
     # Config is the process-wide holder of the ResourceManager (config.resource_manager).
     ("_canary.config.config", "_canary.resource_pool.manager"): "module",
     # Jobs and rules state their resource needs as resource_pool.NodeRequests, and the

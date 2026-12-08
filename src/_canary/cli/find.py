@@ -21,8 +21,8 @@ from .collect import add_collect_arguments
 from .select import add_selection_arguments
 
 if TYPE_CHECKING:
-    from ..config.argparsing import Parser
     from ..core.jobspec import JobSpec
+    from .argparsing import Parser
 
 logger = logging.get_logger(__name__)
 

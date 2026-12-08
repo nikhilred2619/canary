@@ -15,8 +15,9 @@ defines ``nodes``, that is the pool::
 ``-r``/``--resource-pool`` (``TYPE=N``, ``nodes=N``, ``slots_per_TYPE=N`` or ``file=PATH``)
 and ``--enable-hyperthreads`` are options of the resource-pool plugin, not settings: they
 request the pool of the invocation that gives them, which the plugin builds in place of
-the configured one (:mod:`.hooks`).  ``--oversubscribe`` is its own plugin
-(:mod:`.oversubscribe`).
+the configured one (:mod:`_canary.resource_pool.hooks`).  ``--oversubscribe`` is
+registered there too and multiplies the slots of the pool built
+(:mod:`_canary.resource_pool.oversubscribe`).
 """
 
 import copy
