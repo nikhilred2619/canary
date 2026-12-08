@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""Run options that reach the jobs: ``-- ARGS`` on each job, settings in the session."""
+"""Run options: ``-- ARGS`` on each job, settings in the session, the summary's ``--durations``."""
 
 import json
 import os
@@ -51,3 +51,15 @@ def test_copy_all_resources_is_a_setting(tmp_path):
         assert run("-w", ".", check=False).returncode == 0
     copied = _job_dir(tmp_path, "linked") / "data.txt"
     assert copied.is_file() and not copied.is_symlink()
+
+
+def test_durations_lists_the_slowest_jobs(tmp_path):
+    for name in ("a", "b", "c"):
+        (tmp_path / f"{name}.pyt").write_text("if __name__ == '__main__':\n    pass\n")
+    with working_dir(str(tmp_path)):
+        cp = CanaryCommand("run")("-w", "--durations", "2", ".", capture_output=True, text=True)
+    assert cp.returncode == 0, cp.stderr
+    (header,) = [line for line in cp.stderr.splitlines() if "Slowest" in line]
+    assert "Slowest 2 durations" in header
+    listed = cp.stderr.split(header, 1)[1].splitlines()
+    assert sum(1 for line in listed[:3] if line.split()[-1:] in (["a"], ["b"], ["c"])) == 2
