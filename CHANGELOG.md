@@ -1,6 +1,6 @@
 # Changelog
 
-## 26.12.8: resource-pool configuration, session config.json, finish hooks after failures, environment variables for config sections, exec prefix setting, exec prefix under flux and canary exec, node id lists, -r requests a pool, timeout and cache sections, app.bootstrap, canary hpc info --backend
+## 26.12.8: resource-pool configuration, session config.json, finish hooks after failures, environment variables for config sections, exec prefix setting, exec prefix under flux and canary exec, node id lists, -r requests a pool, timeout and cache sections, app.bootstrap, canary hpc info --backend, serve from Python
 
 Breaking changes:
 
@@ -109,6 +109,9 @@ Other changes:
   pool (the session's `config.json`, `canary config show resource_pool`) lists each run of
   identical nodes as one entry, so an HPC session's configuration no longer holds every
   resource instance of every node of the cluster.
+- **The request server can be started from Python:**
+  `_canary.service.fs.server.serve(BootstrapOptions(...), accept_single_user=True)` sets
+  canary up, serves the workspace as `canary server start` does and shuts canary down.
 - **`_canary.config.argparsing` is `_canary.cli.argparsing`,** and the registry of
   built-in commands is `_canary.cli.commands`.  Plugins should keep using `canary.Parser`.
   The results table and `--durations` are reported by `_canary.plugins.reporting`, and

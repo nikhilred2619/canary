@@ -6,9 +6,14 @@
 import subprocess
 import sys
 
+import pytest
+
+from _canary.app.lifecycle import BootstrapOptions
+from _canary.service.fs.server import serve
 from _canary.service.fs.testing import drop
 from _canary.service.fs.testing import run
 from _canary.service.fs.testing import start_server_process
+from _canary.service.fs.testing import wait_for_server
 from _canary.service.fs.testing import wait_result
 
 
@@ -99,6 +104,49 @@ def test_the_worker_starts_up_as_the_server_did(root, tmp_path_factory, monkeypa
         srv.wait(30)
     assert (plugins / "collect-saw-the-plugin").exists()
     assert not (root / "var" / "server" / "config.json").exists()  # removed at stop
+
+
+#: Run the server from Python, with no command line: argv[1] is the directory to serve.
+SERVE = """\
+import sys
+
+from _canary.app.lifecycle import BootstrapOptions
+from _canary.service.fs.server import serve
+
+serve(BootstrapOptions(cwd=sys.argv[1], plugins=["marker_plugin"]), accept_single_user=True)
+"""
+
+
+def test_serve_starts_the_server_from_python_as_the_command_line_does(
+    root, tmp_path_factory, monkeypatch
+):
+    """serve() sets canary up from BootstrapOptions; its plugin is active in the worker."""
+    plugins = tmp_path_factory.mktemp("plugins")
+    (plugins / "marker_plugin.py").write_text(MARKER_PLUGIN)
+    monkeypatch.setenv("PYTHONPATH", str(plugins))
+    elsewhere = tmp_path_factory.mktemp("elsewhere")
+    proc = subprocess.Popen(
+        [sys.executable, "-c", SERVE, str(root.parent)],
+        cwd=elsewhere,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        wait_for_server(root, proc)
+        result = _do(root, "c", "/canary/collect", pathspec=["ok"])
+        assert result["state"] == "done", result
+    finally:
+        stop = [sys.executable, "-m", "canary", "server", "stop"]
+        assert subprocess.run(stop, cwd=root.parent).returncode == 0
+        assert proc.wait(30) == 0
+    assert (plugins / "collect-saw-the-plugin").exists()
+    assert not (elsewhere / ".canary").exists()
+
+
+def test_serve_requires_the_single_user_acknowledgement(tmp_path):
+    with pytest.raises(ValueError, match="accept_single_user=True"):
+        serve(BootstrapOptions(cwd=str(tmp_path)))
+    assert not (tmp_path / ".canary").exists()
 
 
 def test_run_reports_canarys_exit_codes(root, serving):

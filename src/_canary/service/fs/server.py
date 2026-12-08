@@ -33,6 +33,7 @@ import threading
 import time
 from pathlib import Path
 from typing import IO
+from typing import TYPE_CHECKING
 from typing import Any
 
 from _canary import version
@@ -42,6 +43,9 @@ from _canary.util import procutil
 from _canary.util.filesystem import atomic_write
 from _canary.workspace import inuse
 from _canary.workspace.locator import workspace_tag
+
+if TYPE_CHECKING:
+    from _canary.app.lifecycle import BootstrapOptions
 
 logger = logging.get_logger(__name__)
 
@@ -56,13 +60,71 @@ TICK = 0.2
 INTERRUPT_GRACE = 10.0
 #: The variable naming the server's configuration snapshot for a worker.  Canary's start-up
 #: (configuration files, ``-p`` plugins, ``-c`` changes, ``canary_configure``) happens once,
-#: in ``canary server start``; each worker restores it, as every canary child does.
+#: in ``canary server start`` or :func:`serve`; each worker restores it, as every canary
+#: child does.
 CONFIG_ENV = "CANARY_SERVER_CONFIG"
 #: Default of ``server:retain_days``: finished requests older than this are pruned at start.
 RETAIN_DAYS = 7
 #: Defaults of ``server:read_workers`` and ``server:read_timeout`` (seconds).
 READ_WORKERS = 4
 READ_TIMEOUT = 300
+
+
+def serve(
+    options: "BootstrapOptions | None" = None,
+    *,
+    wipe: bool = False,
+    accept_single_user: bool = False,
+) -> None:
+    """Set canary up as *options* say, serve the workspace until stopped, and shut down.
+
+    The entry point for running the server from Python.  The workspace is the one
+    :func:`workspace_root` gives for the directory canary is set up in (``options.cwd``),
+    with *wipe* as ``canary server start -w``.  The server is a beta capability for
+    single-user use: whoever can submit work can run code as the user who serves, so
+    *accept_single_user* must be true.  ``canary server start`` runs :class:`Server`
+    itself, as the command line has already set canary up.
+    """
+    from ...app import lifecycle
+
+    if not accept_single_user:
+        raise ValueError(
+            "the canary server is a beta capability for single-user use only: pass "
+            "accept_single_user=True to start it (see 'canary learn capabilities "
+            "server.security')"
+        )
+    ctx = lifecycle.bootstrap(options or lifecycle.BootstrapOptions())
+    try:
+        lifecycle.start(ctx)
+        Server(workspace_root(os.getcwd(), wipe=wipe)).run()
+    finally:
+        lifecycle.shutdown(ctx)
+
+
+def workspace_root(where: str, *, wipe: bool = False) -> Path:
+    """The root of the workspace a server started in *where* serves, created if needed.
+
+    As for ``canary run``: the workspace found from *where* is used, or one is created
+    there.  *wipe* removes only the workspace located exactly at *where*, never an
+    enclosing one, and never one a live server owns, and creates a fresh one.
+    """
+    from _canary.workspace.workspace import NotAWorkspaceError
+    from _canary.workspace.workspace import Workspace
+
+    if wipe:
+        existing = Workspace.workspace_at(where)
+        if existing is None and (anchor := Workspace.find_anchor(start=where)) is not None:
+            raise ValueError(
+                f"-w: {where} is inside the workspace at {anchor}, which will not be wiped "
+                f"implicitly.  Run from {anchor} or use 'canary rm {anchor}' first."
+            )
+        Workspace.detach(where)
+        return Workspace.create(path=where).root
+    try:
+        return Workspace.load(start=where).root
+    except NotAWorkspaceError:
+        logger.info(f"[bold]Creating[/] a canary workspace in {os.path.abspath(where)}")
+        return Workspace.create(path=where).root
 
 
 class ServerRunningError(Exception):
