@@ -25,6 +25,9 @@ if typing.TYPE_CHECKING:
     get = _config.get
     set = _config.set
     data = _config.data
+    file = _config.file
+    save = _config.save
+    snapshot = _config.snapshot
     write_new = _config.write_new
 
 

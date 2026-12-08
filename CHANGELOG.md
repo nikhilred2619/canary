@@ -1,5 +1,29 @@
 # Changelog
 
+## 26.12.8: resource-pool configuration, session config.json
+
+Breaking changes:
+
+- **The `resource_pool` section is a resource pool,** in the shape of a
+  `--resource-pool-file`, so a configuration file can define the pool.  Per-type counts,
+  `slots_per_TYPE`, `oversubscribe` and `enable_hyperthreads` in a file go under
+  `resource_pool:additional_properties:modifiers`; `-r`, `-c resource_pool:TYPE:N`,
+  `--oversubscribe` and `--enable-hyperthreads` set them as before.  `resource_pool:file`
+  is gone: put the pool in the section or pass `--resource-pool-file`.
+
+Other changes:
+
+- **Resource-pool modifiers are applied once.**  The built pool records them in
+  `applied_modifiers`, and processes that get the session's configuration (workers,
+  batches, jobs) no longer apply `-r` and `--oversubscribe` a second time.  A saved pool
+  keeps `allow_multinode`.  `canary hpc run` refuses a configured pool too.
+- **A session writes its configuration once, to `<session dir>/config.json`.**  It holds
+  the merged configuration and the resource pool the session built.  `session.lock` names
+  it (`"config": "config.json"`) instead of embedding a copy at every save, and jobs get
+  it in `CANARYCFGFILE` instead of the whole configuration in `CANARYCFG64`.  An HPC
+  batch's `config.json` is a layer over the session's that sets only the batch's pool,
+  instead of a full copy.
+
 ## 26.12.7: rerunning a results directory, jobs after a blocked dependency, ctest compatibility, rc files, TUI logs, server inbox and signals, overlapping dependencies, smaller lock files, utility fixes, cli fixes, --snapshot-inputs deprecated, vvtest options on reruns, configuration fixes, history and resource-pool settings
 
 Breaking changes:

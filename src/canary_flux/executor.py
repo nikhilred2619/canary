@@ -475,10 +475,13 @@ class FluxDirectExecutor:
         env["CANARY_FLUX_DIRECT_JOB"] = job.id
         env["CANARY_FLUX_SUBMIT_WORKSPACE"] = str(submit_workspace)
 
-        try:
-            env[canary.config.CONFIG_ENV_CFG64] = canary.config.serialize()
-        except Exception:
-            logger.debug("Failed to serialize Canary config for child", exc_info=True)
+        if file := canary.config.file:
+            env[canary.config.CONFIG_ENV_FILENAME] = file
+        else:
+            try:
+                env[canary.config.CONFIG_ENV_CFG64] = canary.config.serialize()
+            except Exception:
+                logger.debug("Failed to serialize Canary config for child", exc_info=True)
 
         return env
 

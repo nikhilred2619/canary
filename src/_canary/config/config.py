@@ -55,6 +55,8 @@ LOCAL_CONFIG_FILENAME = "config.json"
 LEGACY_LOCAL_CONFIG_FILENAME = "config.yaml"
 CONFIG_ENV_FILENAME = "CANARYCFGFILE"
 CONFIG_ENV_CFG64 = "CANARYCFG64"
+#: The ``resource_pool:additional_properties`` key of the modifiers not yet applied to a pool.
+PENDING_MODIFIERS = "modifiers"
 ConfigScopes = Literal["site", "global", "local"]
 
 logger = logging.get_logger(__name__)
@@ -108,6 +110,9 @@ class Config:
         self.data: dict[str, Any] = {}
         self.options: argparse.Namespace = argparse.Namespace()
         self.session_plugins: list[dict[str, str]] = []
+        #: The file this configuration was saved to or loaded from: a session's or a batch's
+        #: ``config.json``, which the jobs it runs load.
+        self.file: str | None = None
         if loadini:
             self.load()
 
@@ -118,9 +123,9 @@ class Config:
                 scope = get_config_scope_data(name)
             except LocalScopeDoesNotExistError:
                 continue
-            data = merge(data, scope)  # type: ignore
+            data = merge_config(data, scope)
         if env_scope := get_env_scope():
-            data = merge(data, env_scope)  # type: ignore
+            data = merge_config(data, env_scope)
         bootstrap = Schema(
             {Optional("plugins"): [Or(str, plugin_schema)]}, ignore_extra_keys=True
         ).validate(data)
@@ -143,9 +148,8 @@ class Config:
         logging.setup_logging()
         config = Config(loadini=False)
         if f := os.getenv(CONFIG_ENV_FILENAME):
-            with open(f, "r") as fh:
-                snapshot = json.load(fh)
-            config._apply_snapshot(snapshot)
+            config._apply_snapshot(read_snapshot_file(f))
+            config.file = os.path.abspath(f)
             config._load_plugins_from_data()
         elif envcfg := os.getenv(CONFIG_ENV_CFG64):
             snapshot = deserialize(envcfg)
@@ -171,6 +175,7 @@ class Config:
         self.options = argparse.Namespace(**snapshot["options"])
         self.data.clear()
         self.data.update(snapshot["data"])
+        self.file = snapshot.get("file")
         self.resource_manager.clear()
         if resource_manager_snapshot := snapshot.get("resource_manager"):
             self.resource_manager.load_snapshot(resource_manager_snapshot)
@@ -240,13 +245,30 @@ class Config:
     def dump(self, file: IO[Any]) -> None:
         file.write(json.dumps(self.snapshot(), indent=2))
 
+    def save(self, path: str | Path) -> None:
+        """Write the snapshot to *path*, which becomes :attr:`file`.
+
+        The pool built here is the file's ``resource_pool``, its modifiers applied, so a
+        process that loads the file uses it as it is.
+        """
+        self.file = str(Path(path).absolute())
+        snapshot = self.snapshot()
+        del snapshot["file"]  # a process that loads the file knows its path
+        pool = snapshot.pop("resource_manager")["resource_pool"]
+        snapshot["data"] = {**snapshot["data"], "resource_pool": pool}
+        json.safesave(self.file, snapshot, indent=2)
+
     def snapshot(self) -> dict[str, Any]:
+        # First, so that building the pool has moved its modifiers out of the data.
+        resource_manager = self.resource_manager.snapshot()
         snapshot: dict[str, Any] = {
             "invocation_dir": str(self.invocation_dir),
             "options": vars(self.options),
             "data": self.data,
-            "resource_manager": self.resource_manager.snapshot(),
+            "resource_manager": resource_manager,
             "sys_path": self._snapshot_sys_path(),
+            # For processes given the snapshot in memory (workers), to pass on to their jobs.
+            "file": self.file,
         }
         return snapshot
 
@@ -319,7 +341,7 @@ class Config:
 
             target[parts[-1]] = validated_value
         else:
-            self.data = merge(self.data, data)
+            self.data = merge_config(self.data, data)
 
     def write_new(self, path: str, value: Any, scope: ConfigScopes) -> None:
         parts = process_config_path(path)
@@ -329,7 +351,7 @@ class Config:
         data = config_schema.validate(data)
         file = get_scope_filename(scope)
         if fd := read_config_file(file):
-            data = merge(fd, data)
+            data = merge_config(fd, data)
         write_config_file(file, {TOP_LEVEL_CONFIG_KEY: data})
 
     def set_main_options(self, args: argparse.Namespace) -> None:
@@ -357,7 +379,7 @@ class Config:
             data["no_pager"] = True
 
         if args.config_mods:
-            data = merge(data, config_schema.validate(args.config_mods))
+            data = merge_config(data, config_schema.validate(args.config_mods))
         if envmods := data.get("environment"):
             # -f's and -c/-e's, merged; the scopes' were applied when they loaded.
             self.apply_environment_mods(envmods)
@@ -393,7 +415,7 @@ class Config:
             for key, val in t.items():
                 timeouts[key] = float(val)
 
-        self.data = merge(self.data, data)  # type: ignore
+        self.data = merge_config(self.data, data)
         self.options = args
         self.resource_manager.clear()
 
@@ -425,7 +447,42 @@ class Config:
     def create_scope(self, name: str, file: str | None, data: dict[str, Any]) -> None:
         # Deprecated method still used by some applications
         data = config_schema.validate(data)
-        self.data = merge(self.data, data)
+        self.data = merge_config(self.data, data)
+
+
+def read_snapshot_file(path: str | Path) -> dict[str, Any]:
+    """Read a snapshot that :meth:`Config.save` wrote, or a layer over one.
+
+    A layer, ``{"layer_of": FILE, "data": {...}}``, is the snapshot in *FILE* (relative to
+    the layer's directory) with *data* merged over its data.  A layer that sets the
+    resource pool drops *FILE*'s built pool, so the pool is built from the layer's.
+    """
+    with open(path) as fh:
+        snapshot = json.load(fh)
+    if base := snapshot.get("layer_of"):
+        layer: dict[str, Any] = snapshot.get("data") or {}
+        snapshot = read_snapshot_file(Path(path).parent / base)
+        snapshot["data"] = merge_config(snapshot["data"], layer)
+        if "resource_pool" in layer:
+            snapshot.pop("resource_manager", None)
+    return snapshot
+
+
+def merge_config(dest: dict[str, Any], source: dict[str, Any]) -> dict[str, Any]:
+    """``merge`` *source* into *dest*, except that a resource pool replaces the one below it.
+
+    ``merge`` joins lists, and two sources' nodes are not one pool: when *source* defines
+    ``resource_pool:nodes``, the pool in *dest* is dropped and only its pending modifiers
+    are kept, to apply to the new pool.
+    """
+    upper = source.get("resource_pool")
+    lower = dest.get("resource_pool")
+    if isinstance(upper, dict) and "nodes" in upper and isinstance(lower, dict):
+        pending = (lower.get("additional_properties") or {}).get(PENDING_MODIFIERS)
+        dest["resource_pool"] = (
+            {"additional_properties": {PENDING_MODIFIERS: pending}} if pending else {}
+        )
+    return merge(dest, source)
 
 
 def get_config_scope_data(scope: ConfigScopes) -> dict[str, Any]:

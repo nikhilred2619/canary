@@ -380,7 +380,6 @@ class JobExecutor:
                 # still passes (PASS_WITH_ERRORS), and any other keeps its outcome.
                 # Either way the reason says what failed (see _record_finish_failure).
                 _record_finish_failure(job, e)
-                return
 
         finally:
             now = time.time()

@@ -519,13 +519,17 @@ class ResourcePool:
 
     def getstate(self) -> dict[str, Any]:
         return {
+            "allow_multinode": self._allow_multinode,
             "additional_properties": copy.deepcopy(self.additional_properties),
             "nodes": [node.getstate() for node in self.nodes],
         }
 
     def fill(self, pool: dict[str, Any]) -> None:
+        given = "allow_multinode" in pool
         pool = resource_pool_schema.validate(pool)
         self.clear()
+        if given:
+            self._allow_multinode = pool["allow_multinode"]
 
         self.additional_properties.update(pool.get("additional_properties", {}))
 
@@ -913,9 +917,7 @@ def make_resource_pool(config: "CanaryConfig") -> ResourcePool:
     data = config.pluginmanager.hook.canary_resource_pool_fill(config=config)
     if data is None:
         raise EmptyResourcePoolError("No resource pool was created")
-    allow_multinode: bool = data.pop("allow_multinode", True)
-    data = resource_pool_schema.validate(data)
-    pool = ResourcePool(data, allow_multinode=allow_multinode)
+    pool = ResourcePool(resource_pool_schema.validate(data))
     config.pluginmanager.hook.canary_resource_pool_update(config=config, pool=pool)
     return pool
 

@@ -16,7 +16,7 @@ from ..plugins.hookspec import hookimpl
 from ..util import cpu_count
 from ..util import logging
 from ..util import yaml_helper as yaml
-from . import settings
+from . import modifiers
 from .rpool import Outcome
 from .schemas import resource_pool_schema
 
@@ -34,7 +34,7 @@ _NODE_RESOURCE_TYPES = {"node", "nodes"}
 
 @hookimpl
 def canary_addconfig(config: "CanaryConfig") -> None:
-    config.add_section("resource_pool", settings.schema())
+    config.add_section("resource_pool", modifiers.schema())
 
 
 @hookimpl
@@ -44,7 +44,7 @@ def canary_addoption(parser: "Parser") -> None:
         type=resource_t,
         action=update_action,
         dest="resource_pool_mods",
-        config="resource_pool",
+        config=modifiers.KEY,
         metavar="TYPE=N",
         group="resource control",
         help=f"N instances of resource TYPE are available [default: cpus={cpu_count(logical=False)}]",
@@ -52,14 +52,15 @@ def canary_addoption(parser: "Parser") -> None:
     parser.add_argument(
         "--resource-pool-file",
         dest="resource_pool_file",
-        config="resource_pool:file",
+        type=pool_file_t,
+        config="resource_pool",
         metavar="FILE",
         group="resource control",
         help="Read resource pool from this JSON or YAML file",
     )
     parser.add_argument(
         "--oversubscribe",
-        config="resource_pool:oversubscribe",
+        config=f"{modifiers.KEY}:oversubscribe",
         action=update_action,
         type=resource_t,
         metavar="TYPE=N",
@@ -73,7 +74,7 @@ def canary_addoption(parser: "Parser") -> None:
         action="store_true",
         default=False,
         dest="resource_pool_enable_hyperthreads",
-        config="resource_pool:enable_hyperthreads",
+        config=f"{modifiers.KEY}:enable_hyperthreads",
         group="resource control",
         help="Include hyperthreads in resource detection [default: %(default)s]",
     )
@@ -98,7 +99,7 @@ def fill_default_node_local_pool(config: "CanaryConfig") -> dict[str, Any]:
     """Initialize the default single-node resource pool"""
     local: dict[str, Any] = {"id": os.uname().nodename}
     resources = local.setdefault("resources", {})
-    ht = settings.hyperthreads()
+    ht = modifiers.hyperthreads()
     cpus: int = int(var) if (var := os.getenv("CANARY_TESTING_CPUS")) else cpu_count(logical=ht)
     resources["cpus"] = [{"id": str(j), "slots": 1} for j in range(cpus)]
     gpus: int = int(var) if (var := os.getenv("CANARY_TESTING_GPUS")) else 0
@@ -135,36 +136,29 @@ def canary_resource_pool_describe() -> str:
 
 
 @hookimpl(tryfirst=True, specname="canary_resource_pool_fill")
-def fill_pool_from_file(config: "CanaryConfig") -> dict[str, Any] | None:
-    f = settings.settings().file
-    if not f:
-        return None
+def fill_pool_from_config(config: "CanaryConfig") -> dict[str, Any] | None:
+    """The pool the ``resource_pool`` section defines, if it defines one."""
+    return modifiers.configured_pool()
 
-    data: dict
-    with open(f) as fh:
-        data = yaml.safe_load(fh)
 
-    # Accept both:
-    #
-    #   resource_pool:
-    #     nodes: ...
-    #
-    # and the raw resource-pool payload:
-    #
-    #   nodes: ...
-    payload = data["resource_pool"] if "resource_pool" in data else data
-    validated = resource_pool_schema.validate(payload)
-    pool: dict[str, Any] = {}
-    pool.update(validated)
-    props = pool.setdefault("additional_properties", {})
-    props["resource_pool_file"] = os.path.abspath(f)
+def pool_file_t(path: str) -> dict[str, Any]:
+    """Read ``--resource-pool-file``: a pool, bare or under a ``resource_pool`` key."""
+    try:
+        with open(path) as fh:
+            data = yaml.safe_load(fh)
+        payload = data["resource_pool"] if "resource_pool" in data else data
+        pool: dict[str, Any] = resource_pool_schema.validate(payload)
+    except Exception as e:
+        raise argparse.ArgumentTypeError(f"{path}: {e}") from e
+    pool["additional_properties"]["resource_pool_file"] = os.path.abspath(path)
     return pool
 
 
 @hookimpl(trylast=True, specname="canary_resource_pool_update")
 def finalize_resource_pool(config: "CanaryConfig", pool: "ResourcePool") -> None:
     """
-    Apply command-line resource-pool modifiers.
+    Apply the pending resource-pool modifiers and move them to the pool's
+    ``applied_modifiers``.
 
     Semantics:
 
@@ -175,9 +169,9 @@ def finalize_resource_pool(config: "CanaryConfig", pool: "ResourcePool") -> None
     """
     errors = 0
     slots_per_rtype: Counter[str] = Counter()
-    overrides = settings.settings()
+    mods = modifiers.take(pool)
 
-    if rp := overrides.counts:
+    if rp := modifiers.counts(mods):
         # First handle topology-level node count. This must happen before
         # resource-count overrides so that those overrides apply to every node.
         for key, count in rp.items():
@@ -224,7 +218,7 @@ def finalize_resource_pool(config: "CanaryConfig", pool: "ResourcePool") -> None
 
             slots_per_rtype[rtype] = count
 
-    if oversubscribe := overrides.oversubscribe:
+    if oversubscribe := mods.get("oversubscribe"):
         for key, count in oversubscribe.items():
             if _is_node_type(key):
                 errors += 1

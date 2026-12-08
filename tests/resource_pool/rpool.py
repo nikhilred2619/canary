@@ -100,6 +100,7 @@ def test_resource_populate_single_node():
 
     state = rp.getstate()
     assert state == {
+        "allow_multinode": True,
         "additional_properties": {},
         "nodes": [
             {

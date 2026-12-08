@@ -19,6 +19,7 @@ from typing import Any
 
 from .. import config
 from .. import version
+from ..core.job import SESSION_CONFIG_FILE
 from ..core.job import Job
 from ..core.job import Measurements
 from ..util import json_helper as json
@@ -63,6 +64,11 @@ class Session:
     def lockfile(self) -> Path:
         return self.prefix / "session.lock"
 
+    @property
+    def config_file(self) -> Path:
+        """The configuration the session runs with, written when it is first saved."""
+        return self.prefix / SESSION_CONFIG_FILE
+
     def add_measurement(self, name: str, value: Any) -> None:
         """Add or update a session-level measurement.
 
@@ -86,7 +92,8 @@ class Session:
         Written when the session is prepared and rewritten as it starts and ends, so it
         always says what was asked for and, once ``state`` is not ``running``, how it went.
         Jobs appear by ID and name; each job's full record is its ``testcase.lock`` and its
-        row in the workspace database.
+        row in the workspace database.  ``config`` names the session's configuration file,
+        in its directory.
         """
         finished = self.state != "running"
         return {
@@ -106,7 +113,7 @@ class Session:
             "request": {**_request(), **({"only": self.only} if self.only else {})},
             "environment": self.environment,
             "argv": list(sys.argv),
-            "config": config.snapshot(),
+            "config": SESSION_CONFIG_FILE,
             "measurements": dict(self.measurements.data),
         }
 
@@ -132,8 +139,10 @@ class Session:
         }
 
     def save(self) -> None:
-        """Write session.lock as plain JSON."""
+        """Write session.lock as plain JSON, and the session's configuration the first time."""
         self.prefix.mkdir(parents=True, exist_ok=True)
+        if not self.config_file.exists():
+            config.save(self.config_file)
         json.safesave(self.lockfile, self.to_lock_data(), indent=2)
 
     @staticmethod

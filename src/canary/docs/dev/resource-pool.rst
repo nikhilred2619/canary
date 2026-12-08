@@ -43,19 +43,25 @@ Building the pool
 lazily, on first use, with ``make_resource_pool``:
 
 #. ``canary_resource_pool_fill`` is a ``firstresult`` hook that returns the
-   pool data. ``--resource-pool-file`` runs first (``tryfirst``). Then come
-   plugins that know the machine, such as an HPC allocation or Flux. The local
-   probe (``fill_default_node_local_pool``, ``trylast``) runs last and gives one
-   node with the machine's CPUs.
+   pool data. Plugins that know the machine, such as an HPC allocation or Flux,
+   run first. Then comes the pool the ``resource_pool`` configuration section
+   defines (``fill_pool_from_config``; ``--resource-pool-file`` sets it). The
+   local probe (``fill_default_node_local_pool``, ``trylast``) runs last and
+   gives one node with the machine's CPUs.
 #. The data is validated against ``resource_pool_schema``.
 #. ``canary_resource_pool_update`` lets plugins add to or change the pool
    (``canary_amd`` and ``canary_nvidia`` add GPUs). The built-in
-   ``finalize_resource_pool`` runs last (``trylast``) and applies the ``-r
-   TYPE=N`` modifiers.
+   ``finalize_resource_pool`` runs last (``trylast``) and applies the pending
+   modifiers (``resource_pool:additional_properties:modifiers``: ``-r TYPE=N``,
+   ``--oversubscribe``). It moves them out of the configuration into the pool's
+   ``applied_modifiers``, so they are applied once.
 
-Child processes do not probe again. The manager's state travels in the
-configuration snapshot (``snapshot`` and ``load_snapshot``), so every process
-of a run sees the same pool.
+Child processes do not probe again. Workers get the manager's state in their
+configuration snapshot (``snapshot`` and ``load_snapshot``). The session's
+``config.json`` holds the built pool as its ``resource_pool``, so a process that
+loads it (a job's nested ``canary``, a batch) builds the same pool from the
+configuration, with no modifiers left to apply; a batch's layer narrows it to
+the batch's nodes.
 
 Requests and placement
 ~~~~~~~~~~~~~~~~~~~~~~

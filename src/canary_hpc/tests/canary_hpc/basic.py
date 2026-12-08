@@ -172,6 +172,44 @@ def test_batched_legacy(tmpdir):
         assert_batch_files(expected_count=4)
 
 
+def test_a_batch_configuration_is_its_pool_over_the_session_configuration(tmpdir):
+    with working_dir(tmpdir.strpath, create=True):
+        write_basic_tests(4)
+        run = CanaryCommand("run", in_process=True)
+        cp = run("-w", "-b", "spec=count:2", "-b", "backend=shell", ".")
+        assert_success(cp)
+        files = glob_files_in_session("config.json")
+        assert len(files) == 2
+        for file in files:
+            layer = json.load(open(file))
+            assert set(layer) == {"layer_of", "data"}
+            pool = layer["data"]["resource_pool"]
+            assert "nodes" not in pool  # a count of the session pool's whole nodes
+            assert pool["additional_properties"]["modifiers"] == {"nodes": 1}
+            session_file = os.path.normpath(os.path.join(os.path.dirname(file), layer["layer_of"]))
+            assert session_file == os.path.join(file.split("/hpc.batches/")[0], "config.json")
+            assert json.load(open(session_file))["data"]["resource_pool"]["nodes"]
+            assert (
+                _batch_child_pool(file)
+                == json.load(open(os.path.join(os.path.dirname(file), "resource_pool.json")))[
+                    "resource_pool"
+                ]["nodes"]
+            )
+
+
+def _batch_child_pool(config_file: str) -> list:
+    """The pool nodes a batch child builds from its configuration file."""
+    import argparse
+
+    from _canary import config
+    from _canary.config.config import read_snapshot_file
+
+    with config.override():
+        config._config._apply_snapshot(read_snapshot_file(config_file))  # ty: ignore[unresolved-attribute]
+        config._config.options = argparse.Namespace(hpc_cmd="exec")  # ty: ignore[unresolved-attribute]
+        return config.resource_manager.get_pool().getstate()["nodes"]
+
+
 def test_batched_extra_args_legacy(tmpdir):
     # add long keyword so that batches have a length to minimize when partitioning
     with working_dir(tmpdir.strpath, create=True):

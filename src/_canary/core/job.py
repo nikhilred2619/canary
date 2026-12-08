@@ -213,6 +213,8 @@ LOCKFILE_ENV = "CANARY_LOCKFILE"
 SESSIONS_DIR_ENV = "CANARY_SESSIONS_DIR"
 JOB_ID_ENV = "CANARY_JOB_ID"
 SESSION_ENV = "CANARY_SESSION"
+#: A session's configuration, in its directory.
+SESSION_CONFIG_FILE = "config.json"
 
 
 def default_author() -> str:
@@ -1109,7 +1111,12 @@ class Job(BaseJob):
         self.timekeeper.sync(obj.timekeeper)
 
     def set_runtime_env(self, env: MutableMapping[str, str]) -> None:
-        env[config.CONFIG_ENV_CFG64] = config.serialize()
+        if file := config.file:
+            env[config.CONFIG_ENV_FILENAME] = file
+            env.pop(config.CONFIG_ENV_CFG64, None)
+        else:
+            env.pop(config.CONFIG_ENV_FILENAME, None)
+            env[config.CONFIG_ENV_CFG64] = config.serialize()
         env[LOCKFILE_ENV] = str(Path(self.lockfile).absolute())
         env[JOB_ID_ENV] = self.id
         env[SESSION_ENV] = str(self.workspace.session or "")

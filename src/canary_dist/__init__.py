@@ -1,9 +1,7 @@
 # Copyright NTESS. See COPYRIGHT file for details.
 #
 # SPDX-License-Identifier: MIT
-import json
 import os
-from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import Any
 
@@ -117,25 +115,12 @@ def canary_hpc_batch_runner(batch, backend) -> "HPCConnectDistRunner | None":
 
 @canary.hookimpl(tryfirst=True)
 def canary_resource_pool_fill(config: canary.Config) -> dict[str, Any] | None:
-    command = config.getoption("dist_cmd")
-    if command == "exec":
-        workspace = Path(config.getoption("dist_workspace"))
-        if not workspace.exists():
-            raise ValueError(f"Workspace {workspace} does not exist")
-        return fill_local_resource_pool(workspace)
+    if config.getoption("dist_cmd") == "exec":
+        return None  # the batch's pool is in its configuration
     server = config.getoption("dist_server_url")
     if server is None:
         return None
     return fill_dist_resource_pool(server)
-
-
-def fill_local_resource_pool(workspace: Path) -> dict[str, Any]:
-    """Load the batch-local topology-aware resource pool."""
-    f = workspace / "resource_pool.json"
-    if not f.exists():
-        raise FileNotFoundError(f"Missing batch resource pool file: {f}")
-    fd = json.loads(f.read_text())
-    return fd["resource_pool"]
 
 
 def fill_dist_resource_pool(server_url: str) -> dict[str, Any]:

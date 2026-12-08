@@ -18,6 +18,7 @@ import hpc_connect
 import hpc_connect.futures
 
 import canary
+from _canary.config.config import merge_config
 from _canary.util import json_helper
 from _canary.util.envtransport import pack_environment
 from _canary.util.multiprocessing import SimpleQueue
@@ -101,15 +102,25 @@ class HPCConnectRunner:
             variables["CANARY_DEBUG"] = "on"
         if pythonpath := self._absolute_pythonpath():
             variables["PYTHONPATH"] = pythonpath
-        resource_pool_file = batch.workspace.joinpath("resource_pool.json")
-        resource_pool_data = json.loads(resource_pool_file.read_text())["resource_pool"]
-        snapshot = canary.config.snapshot()
-        snapshot["resource_manager"] = {"resource_pool": resource_pool_data}
+        pool = json.loads(batch.workspace.joinpath("resource_pool.json").read_text())
         f = batch.workspace.joinpath("config.json")
+        layer: dict[str, Any]
+        if session_file := canary.config.file:
+            # Relative, so that it resolves wherever the session directory is mounted.
+            data = {"resource_pool": self.batch_pool_layer(pool["resource_pool"])}
+            layer = {"layer_of": os.path.relpath(session_file, f.parent), "data": data}
+        else:
+            layer = canary.config.snapshot()
+            layer.pop("resource_manager")
+            layer["data"] = merge_config(layer["data"], pool)
         with open(f, "w") as fh:
-            fh.write(json_helper.dumps(snapshot, indent=2))
+            fh.write(json_helper.dumps(layer, indent=2))
         variables[canary.config.CONFIG_ENV_FILENAME] = str(f)
         return variables
+
+    def batch_pool_layer(self, pool: dict[str, Any]) -> dict[str, Any]:
+        """The ``resource_pool`` of the batch's configuration layer: its whole *pool*."""
+        return pool
 
     @staticmethod
     def _absolute_pythonpath() -> str | None:
@@ -398,6 +409,15 @@ def _all_children_finished(batch: "TestBatch") -> bool:
 
 
 class HPCConnectBatchRunner(HPCConnectRunner):
+    def batch_pool_layer(self, pool: dict[str, Any]) -> dict[str, Any]:
+        """The batch's nodes, as a count of the session pool's.
+
+        A batch is allocated whole nodes of the backend, which the session pool lists
+        alike, so its first ``N`` nodes are the batch's pool.
+        """
+        props = {**pool["additional_properties"], "modifiers": {"nodes": len(pool["nodes"])}}
+        return {"allow_multinode": pool["allow_multinode"], "additional_properties": props}
+
     def execute(self, batch: "TestBatch", queue: SimpleQueue) -> int | None:
         started_at: float = -1.0
 

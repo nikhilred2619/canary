@@ -10,7 +10,7 @@ from schema import Optional
 from schema import Schema
 
 import canary
-from _canary.resource_pool.settings import hyperthreads
+from _canary.resource_pool.modifiers import hyperthreads
 from _canary.util import cpu_count
 from _canary.util.query_data import load_query_data
 

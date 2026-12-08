@@ -70,6 +70,7 @@ class CanaryCommand:
         else:
             env.update(os.environ)
         env.pop("CANARYCFG64", None)
+        env.pop("CANARYCFGFILE", None)
         env["CANARY_DISABLE_KB"] = "1"
 
         cpus: int = -1
@@ -168,6 +169,7 @@ def run_in_process(
             os.environ.clear()
             os.environ.update(env)
         os.environ.pop("CANARYCFG64", None)
+        os.environ.pop("CANARYCFGFILE", None)
         os.environ["CANARY_DISABLE_KB"] = "1"
         config_mod.invocation_dir = os.getcwd()
         reset_config()

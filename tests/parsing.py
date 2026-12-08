@@ -50,7 +50,7 @@ def test_config_args():
     config = Config()
     config.set_main_options(args)
     assert config.get("debug") is True
-    assert config.get("resource_pool") == {"cpus": 8, "gpus": 4}
+    assert config.get("resource_pool:additional_properties:modifiers") == {"cpus": 8, "gpus": 4}
     assert config.get("environment")["set"]["SPAM"] == "EGGS"
     assert os.environ["SPAM"] == "EGGS"
     os.environ.pop("SPAM")
