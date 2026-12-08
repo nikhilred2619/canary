@@ -81,7 +81,12 @@ Interfaces and the app layer
 ----------------------------
 
 The CLI, TUI and API are siblings. Each one calls ``_canary.app`` and never
-duplicates what ``app`` does.
+duplicates what ``app`` does. An interface imports another only to start it: the CLI's
+``canary tui``, ``canary server`` and ``canary agent`` commands, and the file server,
+which is a transport for the API. Below the interfaces no module imports ``argparse``
+or ``_canary.cli``, except ``plugins`` and the hook modules (``history.hooks``,
+``resource_pool.hooks``), whose ``canary_addoption`` takes the parser.
+``tests/layering.py`` checks both.
 
 .. code-block:: text
 
@@ -123,7 +128,9 @@ interfaces that build it; each interface derives its own view of it:
   (``timeout``, ``console_style``, ``copy_all_resources``), which every process of
   the session reads. Core never reads an option with ``config.getoption``. A
   plugin reads the options it registered that way, and ``install(options)`` makes
-  a plugin command's own fields available to it.
+  a plugin command's own fields available to it. ``tests/layering.py`` checks that
+  each package reads only the options it declares, and that nothing but ``config``
+  touches ``config.options``.
 
 Before any operation, an interface sets canary up with ``app.bootstrap(BootstrapOptions)``
 (:mod:`_canary.app.lifecycle`): the directory, the workspace directory, the plugins, the
