@@ -19,6 +19,7 @@ import hpc_connect.futures
 
 import canary
 from _canary.config.config import merge_config
+from _canary.resource_pool import group_nodes
 from _canary.util import json_helper
 from _canary.util.envtransport import pack_environment
 from _canary.util.multiprocessing import SimpleQueue
@@ -122,7 +123,7 @@ class HPCConnectRunner:
 
     def batch_pool_layer(self, pool: dict[str, Any]) -> dict[str, Any]:
         """The ``resource_pool`` of the batch's configuration layer: its whole *pool*."""
-        return pool
+        return {**pool, "nodes": group_nodes(pool["nodes"])}
 
     @staticmethod
     def _absolute_pythonpath() -> str | None:
@@ -221,7 +222,7 @@ class HPCConnectRunner:
         pool: dict[str, Any] = {
             "allow_multinode": node_count > 1,
             "additional_properties": additional_properties,
-            "nodes": nodes,
+            "nodes": group_nodes(nodes),
         }
 
         f = batch.workspace.joinpath("resource_pool.json")
@@ -411,15 +412,6 @@ def _all_children_finished(batch: "TestBatch") -> bool:
 
 
 class HPCConnectBatchRunner(HPCConnectRunner):
-    def batch_pool_layer(self, pool: dict[str, Any]) -> dict[str, Any]:
-        """The batch's nodes, as a count of the session pool's.
-
-        A batch is allocated whole nodes of the backend, which the session pool lists
-        alike, so its first ``N`` nodes are the batch's pool.
-        """
-        props = {**pool["additional_properties"], "modifiers": {"nodes": len(pool["nodes"])}}
-        return {"allow_multinode": pool["allow_multinode"], "additional_properties": props}
-
     def execute(self, batch: "TestBatch", queue: SimpleQueue) -> int | None:
         started_at: float = -1.0
 

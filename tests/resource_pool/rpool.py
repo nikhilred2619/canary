@@ -94,6 +94,58 @@ def test_schema_accepts_explicit_nodes():
     assert validated["nodes"][1]["id"] == "1"
 
 
+def test_schema_expands_a_list_of_node_ids():
+    cpus = {"cpus": [{"id": "0"}, {"id": "1"}]}
+    data = {
+        "nodes": [
+            {"id": ["n001", "n002", "n007"], "resources": cpus},
+            {"id": "bigmem01", "resources": {"cpus": [{"id": "0"}]}},
+        ]
+    }
+
+    validated = schemas.resource_pool_schema.validate(data)
+
+    assert [n["id"] for n in validated["nodes"]] == ["n001", "n002", "n007", "bigmem01"]
+    assert validated["nodes"][2]["resources"]["cpus"] == [
+        {"id": "0", "slots": 1},
+        {"id": "1", "slots": 1},
+    ]
+    validated["nodes"][0]["resources"]["cpus"][0]["slots"] = 5
+    assert validated["nodes"][1]["resources"]["cpus"][0]["slots"] == 1  # not shared
+
+
+def test_schema_rejects_an_empty_list_of_node_ids():
+    with pytest.raises(SchemaError, match="must not be empty"):
+        schemas.resource_pool_schema.validate({"nodes": [{"id": [], "resources": {}}]})
+
+
+def test_pool_rejects_a_node_id_listed_twice():
+    with pytest.raises(ValueError, match="Duplicate node ID"):
+        ResourcePool({"nodes": [{"id": ["a", "a"], "resources": {}}]})
+
+
+def test_getstate_groups_runs_of_identical_nodes():
+    small = {"cpus": [{"id": "0", "slots": 1}]}
+    big = {"cpus": [{"id": "0", "slots": 1}, {"id": "1", "slots": 1}]}
+    nodes = [
+        {"id": "a", "resources": small},
+        {"id": "b", "resources": small},
+        {"id": "big", "resources": big},
+        {"id": "c", "resources": small},
+    ]
+    pool = ResourcePool({"nodes": nodes})
+
+    state = pool.getstate()
+
+    # Only consecutive nodes are grouped, so the pool keeps its node order.
+    assert state["nodes"] == [
+        {"id": ["a", "b"], "resources": small},
+        {"id": "big", "resources": big},
+        {"id": "c", "resources": small},
+    ]
+    assert [node.id for node in ResourcePool(state).nodes] == ["a", "b", "big", "c"]
+
+
 def test_resource_populate_single_node():
     rp = ResourcePool()
     rp.populate(cpus=1, gpus=1)

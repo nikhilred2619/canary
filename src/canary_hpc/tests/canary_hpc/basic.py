@@ -184,8 +184,8 @@ def test_a_batch_configuration_is_its_pool_over_the_session_configuration(tmpdir
             layer = json.load(open(file))
             assert set(layer) == {"layer_of", "data"}
             pool = layer["data"]["resource_pool"]
-            assert "nodes" not in pool  # a count of the session pool's whole nodes
-            assert pool["additional_properties"]["modifiers"] == {"nodes": 1}
+            assert [node["id"] for node in pool["nodes"]] == ["0"]  # the batch's one node
+            assert "modifiers" not in pool["additional_properties"]
             session_file = os.path.normpath(os.path.join(os.path.dirname(file), layer["layer_of"]))
             assert session_file == os.path.join(file.split("/hpc.batches/")[0], "config.json")
             assert json.load(open(session_file))["data"]["resource_pool"]["nodes"]

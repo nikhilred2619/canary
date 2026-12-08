@@ -366,12 +366,12 @@ def fill_hpc_resource_pool(b: str) -> dict[str, Any]:
 
     resource_types = {_canonical_resource_type(rtype) for rtype in backend.resource_types()}
     resource_types.update({"cpus", "gpus"})
-    nodes: list[dict[str, Any]] = []
-    for i in range(backend.node_count):
-        resources: dict[str, list[dict[str, Any]]] = {}
-        for rtype in sorted(resource_types):
-            resources[rtype] = _resource_specs(_count_per_node(rtype), rtype=rtype)
-        nodes.append({"id": str(i), "resources": resources})
+    resources: dict[str, list[dict[str, Any]]] = {}
+    for rtype in sorted(resource_types):
+        resources[rtype] = _resource_specs(_count_per_node(rtype), rtype=rtype)
+    # One entry for the backend's identical nodes; the pool has one node per id.
+    ids = [str(i) for i in range(backend.node_count)]
+    nodes: list[dict[str, Any]] = [{"id": ids, "resources": resources}] if ids else []
     props = {"hpc_backend": backend.name, "source": "canary hpc", "node_count": backend.node_count}
     return {"allow_multinode": True, "additional_properties": props, "nodes": nodes}
 

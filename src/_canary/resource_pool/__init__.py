@@ -8,6 +8,7 @@ from .rpool import Outcome
 from .rpool import ResourcePool
 from .rpool import ResourceUnavailable
 from .rpool import make_resource_pool
+from .schemas import group_nodes
 
 __all__ = [
     "EmptyResourcePoolError",
@@ -16,5 +17,6 @@ __all__ = [
     "ResourceManager",
     "ResourcePool",
     "ResourceUnavailable",
+    "group_nodes",
     "make_resource_pool",
 ]

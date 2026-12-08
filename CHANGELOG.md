@@ -1,6 +1,6 @@
 # Changelog
 
-## 26.12.8: resource-pool configuration, session config.json, finish hooks after failures, environment variables for config sections, exec prefix setting, exec prefix under flux and canary exec
+## 26.12.8: resource-pool configuration, session config.json, finish hooks after failures, environment variables for config sections, exec prefix setting, exec prefix under flux and canary exec, node id lists
 
 Breaking changes:
 
@@ -45,6 +45,11 @@ Other changes:
   configuration file, the job runs below the prefix and is copied back to its session
   directory when it finishes.  If the process is killed first, its outputs stay below the
   prefix.
+- **A resource-pool node's `id` may be a list of ids,** standing for one identical node per
+  id: `{id: [n001, n002, n007], resources: {...}}`.  The ids may be any strings.  A saved
+  pool (the session's `config.json`, `canary config show resource_pool`) lists each run of
+  identical nodes as one entry, so an HPC session's configuration no longer holds every
+  resource instance of every node of the cluster.
 
 ## 26.12.7: rerunning a results directory, jobs after a blocked dependency, ctest compatibility, rc files, TUI logs, server inbox and signals, overlapping dependencies, smaller lock files, utility fixes, cli fixes, --snapshot-inputs deprecated, vvtest options on reruns, configuration fixes, history and resource-pool settings
 

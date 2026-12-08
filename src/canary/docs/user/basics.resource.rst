@@ -108,7 +108,10 @@ The pool\ [4]_ is a list of nodes:
   * ``additional_properties``: free-form data for plugins (default ``{}``).
 
 Each node
-  * ``id``: a string naming the node.
+  * ``id``: a string naming the node, or a list of strings standing for one node per
+    string, alike but for their ids (for example ``["n001", "n002", "n007"]``).
+    Canary saves runs of identical nodes this way, so the pool of a large cluster stays
+    small.
   * ``resources``: a mapping from resource type (``cpus``, ``gpus``, ...) to its
     list of instances.
 
