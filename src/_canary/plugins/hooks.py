@@ -31,9 +31,7 @@ from . import reporting
 from .hookspec import hookimpl
 
 if TYPE_CHECKING:
-    from ..cli.argparsing import Parser
     from ..core.job import Job
-    from ..workspace.session import Session
 
 
 logger = logging.get_logger(__name__)
@@ -555,83 +553,6 @@ def canary_capabilities() -> dict[str, Any] | None:
 @hookimpl
 def canary_skills() -> dict[str, Any] | None:
     return load_query_data("canary.data", "skills.json")
-
-
-# ---------------------------------------------------------------------------
-# Built-in canary query subcommand handlers
-# ---------------------------------------------------------------------------
-# Each function handles exactly one value of args.query_subcmd and returns
-# None for any other value so pluggy can try the next implementation.
-
-
-@hookimpl(trylast=True, specname="canary_query_execute")
-def query_execute_job(args: "argparse.Namespace") -> "int | None":
-    """Handle ``canary query job``."""
-    if getattr(args, "query_subcmd", None) != "job":
-        return None
-    from ..cli.query import _exec_job
-
-    return _exec_job(args)
-
-
-@hookimpl(trylast=True, specname="canary_query_execute")
-def query_execute_session(args: "argparse.Namespace") -> "int | None":
-    """Handle ``canary query session``."""
-    if getattr(args, "query_subcmd", None) != "session":
-        return None
-    from ..cli.query import _exec_session
-
-    return _exec_session(args)
-
-
-@hookimpl(trylast=True, specname="canary_query_execute")
-def query_execute_sessions(args: "argparse.Namespace") -> "int | None":
-    """Handle ``canary query sessions``."""
-    if getattr(args, "query_subcmd", None) != "sessions":
-        return None
-    from ..cli.query import _exec_sessions
-
-    return _exec_sessions(args)
-
-
-@hookimpl(trylast=True, specname="canary_query_execute")
-def query_execute_db(args: "argparse.Namespace") -> "int | None":
-    """Handle ``canary query db``."""
-    if getattr(args, "query_subcmd", None) != "db":
-        return None
-    from ..cli.query import _exec_db
-
-    return _exec_db(args)
-
-
-@hookimpl(trylast=True, specname="canary_query_execute")
-def query_execute_jobs(args: "argparse.Namespace") -> "int | None":
-    """Handle ``canary query jobs``."""
-    if getattr(args, "query_subcmd", None) != "jobs":
-        return None
-    from ..cli.query import _exec_jobs
-
-    return _exec_jobs(args)
-
-
-@hookimpl(trylast=True, specname="canary_query_execute")
-def query_execute_failures(args: "argparse.Namespace") -> "int | None":
-    """Handle ``canary query failures``."""
-    if getattr(args, "query_subcmd", None) != "failures":
-        return None
-    from ..cli.query import _exec_failures
-
-    return _exec_failures(args)
-
-
-@hookimpl(trylast=True, specname="canary_query_execute")
-def query_execute_compare(args: "argparse.Namespace") -> "int | None":
-    """Handle ``canary query compare``."""
-    if getattr(args, "query_subcmd", None) != "compare":
-        return None
-    from ..cli.query import _exec_compare
-
-    return _exec_compare(args)
 
 
 # ---------------------------------------------------------------------------

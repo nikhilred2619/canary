@@ -794,6 +794,20 @@ def test_tree():
 # -------------------------------------------------------------------------
 
 
+def test_query_runs_the_builtin_subcommands_last(monkeypatch):
+    """The built-in canary_query_execute handles only its own subcommands, so an extension's
+    (canary_hpc's ``batches``) reaches its plugin."""
+    from _canary.cli import query
+
+    monkeypatch.setattr(query, "_exec_jobs", lambda args: 17)
+    assert query.canary_query_execute(argparse.Namespace(query_subcmd="jobs")) == 17
+    assert query.canary_query_execute(argparse.Namespace(query_subcmd="batches")) is None
+    assert query.canary_query_execute(argparse.Namespace(query_subcmd=None)) is None
+    impls = config_mod.pluginmanager.hook.canary_query_execute.get_hookimpls()
+    builtin = [impl for impl in impls if impl.function is query.canary_query_execute]
+    assert [impl.trylast for impl in builtin] == [True]
+
+
 def test_query_job_whole_lock_file(setup, capsys):
     with working_dir(setup.results_path), canary.config.override():
         rc = run_query(jobid=setup.f_a1_id)

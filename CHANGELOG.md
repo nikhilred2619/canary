@@ -126,7 +126,8 @@ Other changes:
   built-in commands is `_canary.cli.commands`.  Plugins should keep using `canary.Parser`.
   The results table and `--durations` are reported by `_canary.plugins.reporting`, and
   `--oversubscribe` is registered by `_canary.resource_pool.hooks`.
-  `_canary.util.misc.ns2dict`, which nothing used, is gone.
+  The built-in `canary query` subcommands are run by `_canary.cli.query`'s
+  `canary_query_execute`.  `_canary.util.misc.ns2dict`, which nothing used, is gone.
 
 ## 26.12.7: rerunning a results directory, jobs after a blocked dependency, ctest compatibility, rc files, TUI logs, server inbox and signals, overlapping dependencies, smaller lock files, utility fixes, cli fixes, --snapshot-inputs deprecated, vvtest options on reruns, configuration fixes, history and resource-pool settings
 
