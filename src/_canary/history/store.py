@@ -22,7 +22,6 @@ from ..util.filesystem import atomic_write
 from ..util.filesystem import file_lock
 
 if TYPE_CHECKING:
-    from ..config.argparsing import Parser
     from ..core.jobspec import JobSpec
     from ..core.status import Status
     from ..core.timekeeper import Timekeeper
@@ -58,6 +57,10 @@ class RuntimeStatistics:
         return cls(count=n, mean=mean, variance=variance, min=min(durations), max=max(durations))
 
 
+#: The values of ``history:mode``.
+MODES = ("none", "r", "w", "rw")
+
+
 class HistoryMode(str, Enum):
     NONE = "none"
     READ = "r"
@@ -66,17 +69,8 @@ class HistoryMode(str, Enum):
 
     @classmethod
     def get(cls) -> "HistoryMode":
-        if mode := config.getoption("history_mode"):
-            return HistoryMode(mode)
-        elif mode := os.getenv("CANARY_HISTORY_MODE"):
-            try:
-                return HistoryMode(mode)
-            except ValueError:
-                logger.warning("Invalid history mode: %s", mode)
-                return HistoryMode.READWRITE
-        elif disable := os.getenv("CANARY_DISABLE_HISTORY"):
-            return HistoryMode("none" if disable.lower() in ("1", "true", "yes", "on") else "rw")
-        return HistoryMode.READWRITE
+        """The ``history:mode`` setting (see :mod:`.hooks`); read/write if unset."""
+        return cls(config.get("history:mode") or cls.READWRITE.value)
 
     @property
     def allow_read(self) -> bool:
@@ -85,15 +79,6 @@ class HistoryMode(str, Enum):
     @property
     def allow_write(self) -> bool:
         return self in (HistoryMode.WRITE, HistoryMode.READWRITE)
-
-    @staticmethod
-    def setup_parser(parser: "Parser") -> None:
-        parser.add_argument(
-            "--history-mode",
-            choices=("none", "r", "w", "rw"),
-            command="run",
-            help="Job history mode. none=no access, r=read only, w=write only, rw=read/write [default: rw]",
-        )
 
 
 class StorableJob(Protocol):

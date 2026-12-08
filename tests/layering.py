@@ -11,7 +11,9 @@ Higher layers may import lower ones, never the reverse::
 
 ``execution`` and ``workspace`` are siblings that must not import each other.
 ``config`` may import only ``workspace.locator`` (plus ``util`` and the free
-packages).  ``events`` may import only ``core`` and ``util``.  Free packages
+packages).  ``events`` may import only ``core`` and ``util``.  ``util`` stands alone: it
+may import ``core`` and the free packages but ``config`` and ``plugins``; what a utility
+needs from the configuration, its caller passes.  Free packages
 (``events``, ``config``, ``plugins``, ``stop``, ``version``, ``third_party``) may be
 imported from anywhere.
 
@@ -61,6 +63,7 @@ FREE = {"events", "config", "plugins", "stop", "version", "third_party"}
 OUTGOING = {
     "config": {"util", "_canary.workspace.locator"} | FREE,
     "events": {"core", "util"} | FREE,
+    "util": {"util", "core"} | (FREE - {"config", "plugins"}),
 }
 KIND_ORDER = {"module": 0, "function": 1, "type": 2}
 

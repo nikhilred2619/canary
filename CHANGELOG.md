@@ -1,6 +1,6 @@
 # Changelog
 
-## 26.12.7: rerunning a results directory, jobs after a blocked dependency, ctest compatibility, rc files, TUI logs, server inbox and signals, overlapping dependencies, smaller lock files, utility fixes, cli fixes, --snapshot-inputs deprecated, vvtest options on reruns, configuration fixes
+## 26.12.7: rerunning a results directory, jobs after a blocked dependency, ctest compatibility, rc files, TUI logs, server inbox and signals, overlapping dependencies, smaller lock files, utility fixes, cli fixes, --snapshot-inputs deprecated, vvtest options on reruns, configuration fixes, history and resource-pool settings
 
 Breaking changes:
 
@@ -24,6 +24,13 @@ Other changes:
     run:default_tag:x` dropped the file's other `run` settings, such as its timeouts.
   - The `environment` section of the site, global and workspace configuration and of a
     `-f` file is applied to the test environment.  Only `-c` and `-e` were applied.
+- **The history mode and resource-pool overrides are configuration settings.**
+  `history:mode` (`none`, `r`, `w` or `rw`) and the `resource_pool` section (per-type
+  counts, `slots_per_TYPE`, `oversubscribe`, `file`, `enable_hyperthreads`) can be set
+  in a configuration file, with `-c`, or with `--history-mode`, `-r`,
+  `--oversubscribe`, `--resource-pool-file` and `--enable-hyperthreads` as before;
+  `CANARY_HISTORY_MODE` and `CANARY_DISABLE_HISTORY` still work.  `canary hpc run`
+  refuses resource-pool overrides from a configuration file too.
 - **`canary run TestResults/<dir>` reruns the jobs under `<dir>`.**  It reported
   `no jobs to run` for any directory of the results view: only the exact path of a test
   file selected anything.  `canary rebaseline` and `canary runhook` given a results

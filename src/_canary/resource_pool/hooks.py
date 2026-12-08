@@ -16,6 +16,7 @@ from ..plugins.hookspec import hookimpl
 from ..util import cpu_count
 from ..util import logging
 from ..util import yaml_helper as yaml
+from . import settings
 from .rpool import Outcome
 from .schemas import resource_pool_schema
 
@@ -32,12 +33,18 @@ _NODE_RESOURCE_TYPES = {"node", "nodes"}
 
 
 @hookimpl
+def canary_addconfig(config: "CanaryConfig") -> None:
+    config.add_section("resource_pool", settings.schema())
+
+
+@hookimpl
 def canary_addoption(parser: "Parser") -> None:
     parser.add_argument(
         "-r",
         type=resource_t,
         action=update_action,
         dest="resource_pool_mods",
+        config="resource_pool",
         metavar="TYPE=N",
         group="resource control",
         help=f"N instances of resource TYPE are available [default: cpus={cpu_count(logical=False)}]",
@@ -45,12 +52,14 @@ def canary_addoption(parser: "Parser") -> None:
     parser.add_argument(
         "--resource-pool-file",
         dest="resource_pool_file",
+        config="resource_pool:file",
         metavar="FILE",
         group="resource control",
         help="Read resource pool from this JSON or YAML file",
     )
     parser.add_argument(
         "--oversubscribe",
+        config="resource_pool:oversubscribe",
         action=update_action,
         type=resource_t,
         metavar="TYPE=N",
@@ -64,6 +73,7 @@ def canary_addoption(parser: "Parser") -> None:
         action="store_true",
         default=False,
         dest="resource_pool_enable_hyperthreads",
+        config="resource_pool:enable_hyperthreads",
         group="resource control",
         help="Include hyperthreads in resource detection [default: %(default)s]",
     )
@@ -88,7 +98,7 @@ def fill_default_node_local_pool(config: "CanaryConfig") -> dict[str, Any]:
     """Initialize the default single-node resource pool"""
     local: dict[str, Any] = {"id": os.uname().nodename}
     resources = local.setdefault("resources", {})
-    ht: bool = config.getoption("resource_pool_enable_hyperthreads", False)
+    ht = settings.hyperthreads()
     cpus: int = int(var) if (var := os.getenv("CANARY_TESTING_CPUS")) else cpu_count(logical=ht)
     resources["cpus"] = [{"id": str(j), "slots": 1} for j in range(cpus)]
     gpus: int = int(var) if (var := os.getenv("CANARY_TESTING_GPUS")) else 0
@@ -126,7 +136,7 @@ def canary_resource_pool_describe() -> str:
 
 @hookimpl(tryfirst=True, specname="canary_resource_pool_fill")
 def fill_pool_from_file(config: "CanaryConfig") -> dict[str, Any] | None:
-    f = config.getoption("resource_pool_file")
+    f = settings.settings().file
     if not f:
         return None
 
@@ -165,8 +175,9 @@ def finalize_resource_pool(config: "CanaryConfig", pool: "ResourcePool") -> None
     """
     errors = 0
     slots_per_rtype: Counter[str] = Counter()
+    overrides = settings.settings()
 
-    if rp := config.getoption("resource_pool_mods"):
+    if rp := overrides.counts:
         # First handle topology-level node count. This must happen before
         # resource-count overrides so that those overrides apply to every node.
         for key, count in rp.items():
@@ -213,7 +224,7 @@ def finalize_resource_pool(config: "CanaryConfig", pool: "ResourcePool") -> None
 
             slots_per_rtype[rtype] = count
 
-    if oversubscribe := config.getoption("oversubscribe"):
+    if oversubscribe := overrides.oversubscribe:
         for key, count in oversubscribe.items():
             if _is_node_type(key):
                 errors += 1

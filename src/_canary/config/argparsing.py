@@ -102,6 +102,8 @@ class Parser(argparse.ArgumentParser):
         self.register("type", None, identity)
         self.__subcommand_objects: dict[str, "CanarySubcommand"] = {}
         self.__subcommand_parsers: dict[str, "Parser"] = {}
+        # dest -> (configuration key, default) of the options declared with config=KEY
+        self._config_settings: dict[str, tuple[str, Any]] = {}
         self.argv: Sequence[str] = sys.argv[1:]
         if positionals_title:
             self._positionals.title = positionals_title
@@ -296,13 +298,30 @@ class Parser(argparse.ArgumentParser):
         else:
             parsers = [self]
         group_name = kwargs.pop("group", "plugin options")
+        key = kwargs.pop("config", None)
         for parser in parsers:
             for group in parser._action_groups:
                 if group.title == group_name:
                     break
             else:
                 group = super(Parser, parser).add_argument_group(group_name)
-            group.add_argument(*args, **kwargs)
+            action = group.add_argument(*args, **kwargs)
+            if key is not None:
+                self._config_settings[action.dest] = (key, action.default)
+
+    def config_settings(self, args: argparse.Namespace) -> list[tuple[str, Any]]:
+        """The ``(key, value)`` of each option declared with ``config=KEY`` that *args* gives.
+
+        An option sets a configuration key when it is given ``config="section:key"``: the
+        value parsed from the command line becomes the key's value for this invocation, as
+        ``-c section:key:value`` would make it.  An option left at its default sets nothing.
+        """
+        settings: list[tuple[str, Any]] = []
+        for dest, (key, default) in self._config_settings.items():
+            value = getattr(args, dest, None)
+            if value is not None and value != default:
+                settings.append((key, value))
+        return settings
 
     def get_subparser(self, arg: str) -> "Parser":
         names = arg.split("::")
@@ -409,14 +428,9 @@ class ConfigMods(argparse.Action):
             current[key] = {}
             current = current[key]
         current[parts[0]] = safe_loads(value)
-        if "resource_pool" in data:
-            mods = getattr(namespace, "resource_pool_mods", None) or {}
-            mods = merge(mods, data.pop("resource_pool"))
-            setattr(namespace, "resource_pool_mods", mods)
-        if data:
-            config = getattr(namespace, self.dest, None) or {}
-            config = merge(config, data)
-            setattr(namespace, self.dest, config)
+        config = getattr(namespace, self.dest, None) or {}
+        config = merge(config, data)
+        setattr(namespace, self.dest, config)
 
 
 def make_argument_parser(**kwargs):

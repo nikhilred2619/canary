@@ -73,6 +73,7 @@ class CanaryPluginManager(pluggy.PluginManager):
         from ..execution import runtest
         from ..generation import collect
         from ..generation import generate
+        from ..history import hooks as history_hooks
         from ..resource_pool import hooks as rp_hooks
         from . import hooks
         from . import selection
@@ -87,6 +88,7 @@ class CanaryPluginManager(pluggy.PluginManager):
         self.register(launcher, "builtin.launcher")
         self.register(runtest, "builtin.runtest")
         self.register(rp_hooks, "builtin.resource_pool")
+        self.register(history_hooks, "builtin.history")
         self.register(selection, "builtin.select")
         self.register(user_execspace, "builtin.user_execspace")
         self.register(api, "builtin.api")

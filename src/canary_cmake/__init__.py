@@ -10,6 +10,7 @@ from schema import Optional
 from schema import Schema
 
 import canary
+from _canary.resource_pool.settings import hyperthreads
 from _canary.util import cpu_count
 from _canary.util.query_data import load_query_data
 
@@ -161,7 +162,7 @@ def canary_resource_pool_fill(config: canary.Config) -> dict[str, Any] | None:
     # omit CPUs. Since this hook creates the base pool, provide the same default
     # CPU discovery used by Canary's local resource-pool creator.
     if "cpus" not in ctest_resources:
-        ht: bool = config.getoption("resource_pool_enable_hyperthreads", False)
+        ht = hyperthreads()
         cpus = int(var) if (var := os.getenv("CANARY_TESTING_CPUS")) else cpu_count(logical=ht)
         ctest_resources["cpus"] = [{"id": str(j), "slots": 1} for j in range(cpus)]
     return {

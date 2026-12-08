@@ -145,6 +145,7 @@ class Status(CanarySubcommand):
         """Load workspace results and print the status table or JSON output, returning 0."""
         from rich.console import Console
 
+        from .. import config
         from .. import tui
         from ..stop import StopExecution
         from ..util.pager import page_rich
@@ -193,7 +194,7 @@ class Status(CanarySubcommand):
             return 0
 
         table = self.get_status_table_from_rows(detail_rows, args)
-        page_rich(console, table, table.row_count)
+        page_rich(console, table, table.row_count, no_pager=config.get("no_pager"))
         console.print(summary_line)
 
         show_failure_summary = (

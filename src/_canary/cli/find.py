@@ -124,7 +124,7 @@ def pprint_graph(specs: list["JobSpec"]) -> None:
 
     from ..util.pager import page
 
-    page(format_spec_graph(specs))
+    page(format_spec_graph(specs), no_pager=config.get("no_pager"))
 
 
 def pprint(specs: list["JobSpec"]) -> None:
@@ -152,7 +152,7 @@ def page_columns(groups: dict[str, list[tuple[str, str]]]) -> None:
             if root:
                 lines.append(f"# {root}")
             lines.extend(plain for plain, _ in items)
-        page("\n".join(lines))
+        page("\n".join(lines), no_pager=config.get("no_pager"))
         return
     width = shutil.get_terminal_size().columns
     for root, items in groups.items():
@@ -170,4 +170,4 @@ def page_columns(groups: dict[str, list[tuple[str, str]]]) -> None:
             cells = [shown + " " * (colwidth - len(plain)) for plain, shown in row[:-1]]
             cells.append(row[-1][1])
             lines.append("".join(cells))
-    page("\n".join(lines))
+    page("\n".join(lines), no_pager=config.get("no_pager"))

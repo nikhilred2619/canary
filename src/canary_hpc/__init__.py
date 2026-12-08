@@ -310,14 +310,9 @@ def canary_resource_pool_fill(config: canary.Config) -> dict[str, Any] | None:
 
 
 def _reject_canary_resource_overrides(config: canary.Config, backend: str) -> None:
-    forbidden: list[str] = []
-    if config.getoption("resource_pool_mods"):
-        forbidden.append("-r/--resource-pool modifiers")
-    if config.getoption("resource_pool_file"):
-        forbidden.append("--resource-pool-file")
-    if config.getoption("oversubscribe"):
-        forbidden.append("--oversubscribe")
-    if forbidden:
+    from _canary.resource_pool.settings import overrides
+
+    if forbidden := overrides():
         opts = ", ".join(forbidden)
         raise ValueError(
             "Canary HPC mode requires the selected hpc_connect backend to define "
@@ -622,7 +617,7 @@ def display_batch_log(id: str) -> None:
     print(f"{file}:")
     if not file.exists():
         raise FileNotFoundError(file)
-    page(file.read_text())
+    page(file.read_text(), no_pager=canary.config.get("no_pager"))
 
 
 class CanaryHPCHooks:

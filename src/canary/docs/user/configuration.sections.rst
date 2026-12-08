@@ -129,3 +129,39 @@ discovery.  The full resolution order is:
 This is primarily useful when multiple workspaces or HPC batch jobs share a single cache directory
 on a network filesystem.  See :ref:`basics-runtimes` for details on cache locking and concurrent
 access.
+
+history
+-------
+
+Whether runs read and write the job history (the per-job runtimes used to estimate
+job durations):
+
+.. code-block:: yaml
+
+   history:
+     mode: rw  # none (no access), r (read only), w (write only), or rw (default)
+
+``--history-mode`` sets it for one run, and the ``CANARY_HISTORY_MODE`` environment
+variable (or ``CANARY_DISABLE_HISTORY=1``, for ``none``) overrides the configuration
+files.
+
+resource_pool
+-------------
+
+Overrides of the resource pool canary detects:
+
+.. code-block:: yaml
+
+   resource_pool:
+     cpus: 8                   # TYPE: N instances of TYPE on each node
+     nodes: 2                  # the number of nodes
+     slots_per_gpus: 2         # slots_per_TYPE: N slots on each instance of TYPE
+     oversubscribe: {cpus: 2}  # the same as slots_per_TYPE
+     file: pool.yaml           # read the pool from this JSON or YAML file
+     enable_hyperthreads: true # count hyperthreads (logical CPUs) when detecting CPUs
+
+``-r TYPE=N``, ``--oversubscribe TYPE=N``, ``--resource-pool-file FILE`` and
+``--enable-hyperthreads`` set these keys for one invocation, as ``-c
+resource_pool:cpus:8`` does.  A ``-c`` value given when a workspace is created is not
+stored in the workspace's configuration.  An HPC backend defines the pool itself, so
+``canary hpc run`` refuses these overrides, from wherever they come.

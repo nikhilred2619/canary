@@ -272,6 +272,7 @@ def display_file(file: Path, *, tail: int | None = None) -> None:
 
 def page_text(text: str) -> None:
     """Page *text* through a pager when appropriate, otherwise write directly."""
+    from .. import config
     from ..util.pager import page
 
-    page(text)
+    page(text, no_pager=config.get("no_pager"))

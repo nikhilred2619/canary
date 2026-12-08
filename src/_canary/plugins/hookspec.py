@@ -65,6 +65,12 @@ def canary_addoption(parser: "Parser") -> None:
     - :py:func:`config.getoption(name) <canary.Config.getoption>` to
       retrieve the value of a command line option.
 
+    An option that overrides a configuration setting for one invocation can say so with
+    ``config="section:key"``: the value given on the command line then becomes that
+    key's value, as ``-c section:key:VALUE`` would make it, and the setting reaches every
+    process of the run in the configuration.  The section must be one a
+    ``canary_addconfig`` hook adds.
+
     .. note::
         This hook is incompatible with ``hookwrapper=True``.
 

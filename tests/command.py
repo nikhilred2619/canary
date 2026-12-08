@@ -346,12 +346,10 @@ def test_pager_paging_disabled_flag(monkeypatch):
     from _canary.util import pager
 
     monkeypatch.delenv("CANARY_NO_PAGER", raising=False)
-    with canary.config.override() as cfg:
-        cfg.options = argparse.Namespace(no_pager=True)
-        assert pager.paging_disabled() is True
-        cfg.options = argparse.Namespace(no_pager=False)
-        # config key is False by default
-        assert pager.paging_disabled() is False
+    assert pager.paging_disabled(no_pager=True) is True
+    assert pager.paging_disabled(no_pager=False) is False
+    monkeypatch.setenv("CANARY_NO_PAGER", "0")  # the environment wins
+    assert pager.paging_disabled(no_pager=True) is False
 
 
 def test_pager_should_page_not_a_tty(monkeypatch):

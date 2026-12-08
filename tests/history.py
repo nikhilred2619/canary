@@ -133,14 +133,6 @@ class FullFakeJob(FakeJob):
     spec = FakeSpec()
 
 
-class FakeParser:
-    def __init__(self) -> None:
-        self.calls: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
-
-    def add_argument(self, *args: Any, **kwargs: Any) -> None:
-        self.calls.append((args, kwargs))
-
-
 @pytest.fixture(autouse=True)
 def clean_history_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep history-mode tests independent from the developer environment."""
@@ -148,9 +140,17 @@ def clean_history_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("CANARY_HISTORY_MODE", raising=False)
     monkeypatch.delenv("CANARY_DISABLE_HISTORY", raising=False)
     monkeypatch.delenv("CANARY_CACHE_DIR", raising=False)
-    monkeypatch.setattr(store_mod.config, "getoption", lambda *args, **kwargs: None)
     monkeypatch.setattr(store_mod.config, "get", lambda *args, **kwargs: None)
     store_mod._cache_dir_logged = False
+
+
+def history_mode(monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
+    """Set the ``history:mode`` setting that :meth:`HistoryMode.get` reads."""
+    monkeypatch.setattr(
+        store_mod.config,
+        "get",
+        lambda path, default=None: mode if path == "history:mode" else default,
+    )
 
 
 @pytest.fixture
@@ -280,75 +280,48 @@ def test_history_mode_read_write_flags(
     assert mode.allow_write is write_enabled
 
 
-@pytest.mark.parametrize(
-    ("raw", "expected"),
-    [
-        ("none", store_mod.HistoryMode.NONE),
-        ("r", store_mod.HistoryMode.READ),
-        ("w", store_mod.HistoryMode.WRITE),
-        ("rw", store_mod.HistoryMode.READWRITE),
-    ],
-)
-def test_history_mode_get_from_environment(
-    monkeypatch: pytest.MonkeyPatch, raw: str, expected: store_mod.HistoryMode
-) -> None:
-    monkeypatch.setenv("CANARY_HISTORY_MODE", raw)
-
-    assert store_mod.HistoryMode.get() is expected
-
-
-def test_history_mode_cli_option_precedes_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("CANARY_HISTORY_MODE", "none")
-    monkeypatch.setattr(
-        store_mod.config,
-        "getoption",
-        lambda name, *args, **kwargs: "r" if name == "history_mode" else None,
-    )
-
+def test_history_mode_is_the_history_mode_setting(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert store_mod.HistoryMode.get() is store_mod.HistoryMode.READWRITE  # unset
+    history_mode(monkeypatch, "r")
     assert store_mod.HistoryMode.get() is store_mod.HistoryMode.READ
 
 
-def test_history_mode_invalid_environment_warns_and_defaults(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("CANARY_HISTORY_MODE", "bogus")
-
-    assert store_mod.HistoryMode.get() is store_mod.HistoryMode.READWRITE
-
-
 @pytest.mark.parametrize(
-    ("raw", "expected"),
+    ("variables", "expected"),
     [
-        ("1", store_mod.HistoryMode.NONE),
-        ("true", store_mod.HistoryMode.NONE),
-        ("TRUE", store_mod.HistoryMode.NONE),
-        ("yes", store_mod.HistoryMode.NONE),
-        ("on", store_mod.HistoryMode.NONE),
-        ("0", store_mod.HistoryMode.READWRITE),
-        ("false", store_mod.HistoryMode.READWRITE),
-        ("no", store_mod.HistoryMode.READWRITE),
-        ("off", store_mod.HistoryMode.READWRITE),
+        ({"CANARY_HISTORY_MODE": "none"}, "none"),
+        ({"CANARY_HISTORY_MODE": "r"}, "r"),
+        ({"CANARY_HISTORY_MODE": "w"}, "w"),
+        ({"CANARY_HISTORY_MODE": "rw"}, "rw"),
+        ({"CANARY_HISTORY_MODE": "bogus"}, "rw"),  # warns
+        ({"CANARY_DISABLE_HISTORY": "1"}, "none"),
+        ({"CANARY_DISABLE_HISTORY": "TRUE"}, "none"),
+        ({"CANARY_DISABLE_HISTORY": "on"}, "none"),
+        ({"CANARY_DISABLE_HISTORY": "0"}, "rw"),
+        ({"CANARY_DISABLE_HISTORY": "off"}, "rw"),
+        ({"CANARY_HISTORY_MODE": "r", "CANARY_DISABLE_HISTORY": "1"}, "r"),
     ],
 )
-def test_legacy_disable_history_environment(
-    monkeypatch: pytest.MonkeyPatch, raw: str, expected: store_mod.HistoryMode
+def test_history_environment_variables_set_history_mode(
+    monkeypatch: pytest.MonkeyPatch, variables: dict[str, str], expected: str
 ) -> None:
-    monkeypatch.setenv("CANARY_DISABLE_HISTORY", raw)
+    from _canary.config.config import get_env_scope
 
-    assert store_mod.HistoryMode.get() is expected
+    for name, value in variables.items():
+        monkeypatch.setenv(name, value)
+    assert get_env_scope()["history"] == {"mode": expected}
 
 
-def test_history_mode_setup_parser() -> None:
-    parser = FakeParser()
+def test_history_mode_option_sets_the_setting() -> None:
+    from _canary import config
+    from _canary.config.argparsing import make_argument_parser
 
-    store_mod.HistoryMode.setup_parser(parser)  # type: ignore[arg-type]
-
-    assert len(parser.calls) == 1
-    args, kwargs = parser.calls[0]
-    assert args == ("--history-mode",)
-    assert kwargs["choices"] == ("none", "r", "w", "rw")
-    assert kwargs["command"] == "run"
-    assert "none=no access" in kwargs["help"]
+    parser = make_argument_parser()
+    config.pluginmanager.hook.canary_addcommand(parser=parser)
+    config.pluginmanager.hook.canary_addoption(parser=parser)
+    args = parser.parse_args(["run", "--history-mode", "r", "."])
+    assert parser.config_settings(args) == [("history:mode", "r")]
+    assert parser.config_settings(parser.parse_args(["run", "."])) == []
 
 
 @pytest.mark.parametrize(
@@ -368,7 +341,7 @@ def test_history_store_modes_gate_load_and_record(
     can_record: bool,
     root_is_none: bool,
 ) -> None:
-    monkeypatch.setenv("CANARY_HISTORY_MODE", raw_mode)
+    history_mode(monkeypatch, raw_mode)
 
     job = FakeJob(duration=99.0)
     file = seed_history(tmp_path, job, [12.5])
@@ -396,7 +369,7 @@ def test_history_store_modes_gate_load_and_record(
 
 
 def test_path_for_uses_job_id_sharding(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("CANARY_HISTORY_MODE", "rw")
+    history_mode(monkeypatch, "rw")
     job = FakeJob(job_id="abcdef" + "0" * 58)
     store = his.HistoryStore(tmp_path)
 
@@ -404,7 +377,7 @@ def test_path_for_uses_job_id_sharding(tmp_path: Path, monkeypatch: pytest.Monke
 
 
 def test_none_mode_sets_root_to_none(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("CANARY_HISTORY_MODE", "none")
+    history_mode(monkeypatch, "none")
 
     store = his.HistoryStore(tmp_path)
 
@@ -415,7 +388,7 @@ def test_none_mode_sets_root_to_none(tmp_path: Path, monkeypatch: pytest.MonkeyP
 def test_load_returns_none_for_missing_history_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("CANARY_HISTORY_MODE", "rw")
+    history_mode(monkeypatch, "rw")
 
     store = his.HistoryStore(tmp_path)
 
@@ -423,7 +396,7 @@ def test_load_returns_none_for_missing_history_file(
 
 
 def test_load_parses_meta_and_records(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("CANARY_HISTORY_MODE", "rw")
+    history_mode(monkeypatch, "rw")
     job = FakeJob()
     seed_history(tmp_path, job, [10.0, 20.0])
 
@@ -440,7 +413,7 @@ def test_load_parses_meta_and_records(tmp_path: Path, monkeypatch: pytest.Monkey
 def test_runtime_statistics_returns_none_when_read_disabled(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("CANARY_HISTORY_MODE", "w")
+    history_mode(monkeypatch, "w")
     job = FakeJob()
     seed_history(tmp_path, job, [10.0, 20.0])
 
@@ -452,7 +425,7 @@ def test_runtime_statistics_returns_none_when_read_disabled(
 def test_runtime_statistics_uses_successful_durations_only(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("CANARY_HISTORY_MODE", "r")
+    history_mode(monkeypatch, "r")
     job = FakeJob()
     seed_history(
         tmp_path,
@@ -474,7 +447,7 @@ def test_runtime_statistics_uses_successful_durations_only(
 def test_runtime_statistics_returns_none_for_corrupt_history(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("CANARY_HISTORY_MODE", "rw")
+    history_mode(monkeypatch, "rw")
     job = FakeJob()
     file = history_path(tmp_path, job)
     file.parent.mkdir(parents=True, exist_ok=True)
@@ -488,7 +461,7 @@ def test_runtime_statistics_returns_none_for_corrupt_history(
 def test_estimate_runtime_ignores_history_when_read_disabled(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("CANARY_HISTORY_MODE", "w")
+    history_mode(monkeypatch, "w")
     job = FakeJob(timeout=300.0)
     seed_history(tmp_path, job, [10.0])
 
@@ -500,7 +473,7 @@ def test_estimate_runtime_ignores_history_when_read_disabled(
 def test_estimate_runtime_uses_history_when_read_enabled(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("CANARY_HISTORY_MODE", "r")
+    history_mode(monkeypatch, "r")
     job = FakeJob(timeout=300.0)
     seed_history(tmp_path, job, [10.0])
 

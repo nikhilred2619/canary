@@ -56,6 +56,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.color:
             set_color_when(args.color)
         config.set_main_options(args)
+        for key, value in parser.config_settings(args):
+            config.set(key, value)
+        config.resource_manager.clear()  # filled, when first used, from the settings above
         if args.banner is None:
             # --banner/--no-banner before the subcommand wins; otherwise the subcommand's
             # preference (set_defaults(banner_default=...)) unless -q raised the level above
