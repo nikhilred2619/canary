@@ -5,7 +5,10 @@
 Timeouts
 ========
 
-The ``canary_hpc`` extension supports multiple timeout mechanisms to control job execution duration and prevent indefinite waiting. Understanding these timeout types is essential for effective HPC job management.
+``canary hpc run`` takes the same ``--timeout KEY=T`` settings as ``canary run`` (see
+:ref:`configuration-sections`), one ``KEY=T`` per ``--timeout``.  ``queue``, ``session``
+and ``multiplier`` are the settings below; any other key names a test keyword, so
+``--timeout long=1h`` gives tests with the ``long`` keyword a 1-hour timeout.
 
 Timeout Types
 -------------
@@ -13,16 +16,18 @@ Timeout Types
 Queue Timeout
 ~~~~~~~~~~~~~
 
-**Description**: Maximum time to wait in the scheduler queue before treating the job as timed out.
+**Description**: Maximum time a batch may wait in the scheduler queue.
 
-**Option**: ``--timeout queue=T``
+**Option**: ``--timeout queue=T`` (``-b queue_timeout=T`` with ``canary run
+--hpc-backend`` is a deprecated spelling)
 
 **Behavior**:
 
-- Starts when job is submitted to scheduler
-- Ends when job starts execution
-- Prevents indefinite queue waiting
-- Configurable per backend
+- Starts when the batch is submitted to the scheduler
+- Ends when the batch starts running
+- A batch that has not started by then is cancelled; schedulers keep a pending job
+  indefinitely, so canary enforces this limit itself
+- Defaults to 4 hours
 
 **Examples**:
 
@@ -34,47 +39,47 @@ Queue Timeout
    # 2 hour queue timeout
    canary hpc run --backend=slurm --timeout queue=2h ./basic
 
-Run Timeout
-~~~~~~~~~~~
+Batch Wall Limit
+~~~~~~~~~~~~~~~~
 
-**Description**: Maximum time for job execution after scheduler job starts.
+**Description**: The time limit canary asks the scheduler for when it submits a batch.
+The scheduler ends the batch when it runs out.
 
-**Option**: ``--timeout run=T``
+**Option**: none; canary computes it unless it is pinned with ``--time`` (see
+`Scheduler Time Limits`_)
 
 **Behavior**:
 
-- Starts when job begins execution
-- Ends when job completes or times out
-- Prevents indefinite job execution
-- Configurable per backend
+- A batch of one job gets ``M`` times the job's timeout, where ``M`` is the timeout
+  multiplier
+- A batch of several jobs gets 1.25 times the packer's bound on the batch's run time,
+  computed from the jobs' runtime estimates, capped at ``M`` times the sum of the jobs'
+  timeouts
+- Never less than 5 minutes
+- If canary loses contact with the scheduler, it cancels a batch that has run for twice
+  its wall limit
+
+Session Timeout
+~~~~~~~~~~~~~~~
+
+**Description**: Maximum time for the whole run.
+
+**Option**: ``--timeout session=T``
+
+**Behavior**:
+
+- Starts when canary starts running batches
+- At ``T``, the jobs of batches still running end ``INTERRUPTED`` and the jobs of batches
+  not yet started end ``CANCELLED``
+- A job whose timeout is not less than ``T`` is excluded before the run starts
+- No limit by default
 
 **Examples**:
 
 .. code-block:: console
 
-   # 1 hour run timeout
-   canary hpc run --backend=slurm --timeout run=1h ./basic
-
-   # 30 minute run timeout
-   canary hpc run --backend=slurm --timeout run=30m ./basic
-
-Total Timeout
-~~~~~~~~~~~~~
-
-**Description**: Total timeout combining queue and run time.
-
-**Behavior**:
-
-- Queue timeout + run timeout
-- Maximum total job duration
-- Prevents overall job overrun
-
-**Examples**:
-
-.. code-block:: console
-
-   # 30m queue + 2h run = 2h30m total
-   canary hpc run --backend=slurm --timeout queue=30m,run=2h ./basic
+   # Stop the whole run after 2h30m
+   canary hpc run --backend=slurm --timeout session=2h30m ./basic
 
 Timeout Multiplier
 ~~~~~~~~~~~~~~~~~~
@@ -100,13 +105,18 @@ Timeout Multiplier
 Scheduler Time Limits
 ---------------------
 
-**Description**: Scheduler-specific time limits passed in submit arguments.
+**Description**: A wall limit given in the scheduler arguments, used in place of the
+computed one.
 
 **Behavior**:
 
-- ``--time`` or ``--time-limit`` in scheduler submit args
-- Influences estimated runtime
-- Backend-specific syntax
+- ``--time``, ``-t`` or ``--time-limit`` in the scheduler arguments (``--submit-arg``)
+- The last one given wins
+- ``HH:MM:SS``, ``MM:SS`` or a duration such as ``2h``; a bare number is minutes for
+  ``--time`` and ``-t``, and seconds for ``--time-limit``
+- canary reads only these flags; another backend's own spelling (PBS's
+  ``-l walltime=``) is passed to the scheduler but does not replace the computed wall
+  limit
 
 **Examples**:
 
@@ -128,42 +138,41 @@ Timeout Configuration
 
 .. code-block:: console
 
-   # Queue, run, and test timeouts
+   # Queue, session, and keyword timeouts
    canary hpc run --backend=slurm \
-     --timeout queue=30m,run=2h,fast=2,long=3 \
+     --timeout queue=30m --timeout session=3h --timeout long=1h \
      --submit-arg="-t 2:30:00" \
      ./tests
 
 **Default Timeout Behavior**:
 
-- Queue timeout: Backend-specific default
-- Run timeout: Backend-specific default
+- Queue timeout: 4 hours
+- Session timeout: none
 - Timeout multiplier: 1
-- Scheduler limits: No explicit limit
+- Batch wall limit: computed from the batch's jobs
 
 Timeout Behavior
 ----------------
 
 **Queue Timeout Behavior**:
 
-- Job submitted to scheduler queue
+- Batch submitted to the scheduler queue
 - Queue timeout starts
-- If timeout exceeded before job starts: Job marked as timed out
-- If job starts before timeout: Queue timeout ends, run timeout starts
+- If the timeout is exceeded before the batch starts: the batch is cancelled
+- If the batch starts before the timeout: the scheduler's wall limit applies from then on
 
-**Run Timeout Behavior**:
+**Wall Limit Behavior**:
 
-- Job starts execution
-- Run timeout starts
-- If timeout exceeded during execution: Job cancelled
-- If job completes before timeout: Run timeout ends successfully
+- Batch starts running
+- If the wall limit is exceeded: the scheduler ends the batch
+- Inside the batch, each job is killed at ``M`` times its timeout
 
-**Total Timeout Behavior**:
+**Session Timeout Behavior**:
 
-- Job submitted to scheduler
-- Total timeout starts (queue + run)
-- If total timeout exceeded: Job cancelled regardless of phase
-- Ensures maximum job duration
+- canary starts running batches
+- Session timeout starts
+- If the session timeout is exceeded: running batches are stopped and batches not yet
+  started are cancelled, whatever their phase
 
 Timeout Examples
 ----------------
@@ -176,25 +185,25 @@ Basic Timeout Examples
    # 30 minute queue timeout
    canary hpc run --backend=slurm --timeout queue=30m ./basic
 
-   # 1 hour run timeout
-   canary hpc run --backend=slurm --timeout run=1h ./basic
+   # 1 hour scheduler wall limit
+   canary hpc run --backend=slurm --submit-arg="--time=1:00:00" ./basic
 
-   # Combined queue and run timeouts
-   canary hpc run --backend=slurm --timeout queue=30m,run=2h ./basic
+   # Queue and session timeouts
+   canary hpc run --backend=slurm --timeout queue=30m --timeout session=2h ./basic
 
 Advanced Timeout Examples
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. code-block:: console
 
-   # Queue, run, and keyword timeouts
+   # Queue, session, and keyword timeouts
    canary hpc run --backend=slurm \
-     --timeout queue=30m,run=2h,fast=2,long=3 \
+     --timeout queue=30m --timeout session=2h --timeout fast=2m --timeout long=1h \
      ./tests
 
    # With scheduler time limit
    canary hpc run --backend=slurm \
-     --timeout queue=30m,run=2h \
+     --timeout queue=30m \
      --submit-arg="-t 2:30:00" \
      ./tests
 
@@ -207,7 +216,7 @@ Backend-Specific Timeout Examples
 
    # Slurm with time limits
    canary hpc run --backend=slurm \
-     --timeout queue=30m,run=2h \
+     --timeout queue=30m \
      --submit-arg="-t 2:30:00" \
      ./tests
 
@@ -217,7 +226,7 @@ Backend-Specific Timeout Examples
 
    # PBS with walltime
    canary hpc run --backend=pbs \
-     --timeout queue=30m,run=2h \
+     --timeout queue=30m \
      --submit-arg="-l walltime=2:30:00" \
      ./tests
 
@@ -227,7 +236,7 @@ Backend-Specific Timeout Examples
 
    # Flux with time limit
    canary hpc run --backend=flux \
-     --timeout queue=30m,run=2h \
+     --timeout queue=30m \
      --submit-arg="--time=2h30m" \
      ./tests
 
@@ -239,39 +248,17 @@ Timeout Debugging
 .. code-block:: console
 
    # Check timeout configuration
-   canary -v hpc run --backend=slurm --timeout queue=30m,run=2h ./basic
+   canary -v hpc run --backend=slurm --timeout queue=30m --timeout session=2h ./basic
 
    # Monitor timeout behavior
-   canary -v hpc run --backend=slurm --timeout queue=5m,run=10m ./basic
+   canary -v hpc run --backend=slurm --timeout queue=5m --timeout session=10m ./basic
 
 **Timeout Validation**:
 
 .. code-block:: console
 
    # Test short timeouts
-   canary -v hpc run --backend=slurm --timeout queue=1m,run=1m ./basic
+   canary -v hpc run --backend=slurm --timeout queue=1m --timeout session=5m ./basic
 
    # Check scheduler time limits
    canary -v hpc run --backend=slurm --submit-arg="-t 5m" ./basic
-
-Timeout Limitations
--------------------
-
-1. **Backend Dependency**: Timeout behavior depends on backend capabilities
-2. **Scheduler Constraints**: Limited by scheduler time limit policies
-3. **Queue Variability**: Queue wait times may vary
-4. **Run Variability**: Execution times may vary
-5. **Total Timeout**: Maximum job duration enforced
-6. **Multiplier Impact**: ``--timeout multiplier=M`` scales test timeouts and batch wall limits
-
-Timeout Best Practices
-----------------------
-
-1. **Realistic Timeouts**: Set timeouts based on expected job duration
-2. **Queue Monitoring**: Monitor queue wait times
-3. **Run Monitoring**: Monitor execution times
-4. **Total Limits**: Set maximum total duration
-5. **Timeout Multiplier**: Use ``--timeout multiplier=M`` on slow systems
-6. **Scheduler Limits**: Align with scheduler time limit policies
-7. **Testing**: Test timeout configurations
-8. **Documentation**: Record timeout configurations
