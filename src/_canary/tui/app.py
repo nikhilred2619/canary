@@ -49,6 +49,7 @@ from .render import render_run_progress
 from .state import ExplorerState
 
 if TYPE_CHECKING:
+    from ..app.lifecycle import BootstrapOptions
     from ..app.queries import WorkspaceSummary
     from ..app.run import RunOptions
     from ..app.run_subprocess import RunHandle
@@ -502,6 +503,23 @@ def _split_keys(text: str) -> tuple[list[str], str]:
         if key is not None:
             keys.append(key)
     return keys, ""
+
+
+def launch(options: "BootstrapOptions | None" = None, **kwargs: Any) -> int:
+    """Set canary up as *options* say, run the explorer and shut canary down.
+
+    The entry point for launching the TUI from Python; *kwargs* are those of
+    :func:`run`.  ``canary tui`` calls :func:`run`, as the command line has already
+    set canary up.
+    """
+    from ..app import lifecycle
+
+    ctx = lifecycle.bootstrap(options or lifecycle.BootstrapOptions())
+    try:
+        lifecycle.start(ctx)
+        return run(**kwargs)
+    finally:
+        lifecycle.shutdown(ctx)
 
 
 def run(

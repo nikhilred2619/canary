@@ -119,6 +119,13 @@ def test_tui_run_once_is_noninteractive_and_returns_zero(tmp_path):
     assert rc == 0
 
 
+def test_tui_launches_from_python_without_the_command_line(tmp_path, monkeypatch):
+    _make_workspace(tmp_path)
+    monkeypatch.chdir(tmp_path.parent)
+    with canary.config.override():
+        assert tui.launch(canary.app.BootstrapOptions(cwd=str(tmp_path)), once=True) == 0
+
+
 def test_public_app_exposes_query_surface():
     for name in ("list_jobs", "job_history", "workspace_summary"):
         assert hasattr(canary.app, name)

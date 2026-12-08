@@ -114,7 +114,7 @@ Before any operation, an interface sets canary up with ``app.bootstrap(Bootstrap
 ``canary_configure`` and ``app.shutdown`` runs ``canary_finish``.  ``main.main`` calls the
 two steps of ``app.bootstrap`` separately: ``lifecycle.load`` before it parses the command
 line, since the plugins it loads add subcommands and options, and ``lifecycle.configure``
-with the parsed main options after.
+with the parsed main options after.  ``tui.launch`` runs the TUI from Python the same way.
 
 Options compose by inheritance: ``RunOptions(SelectionFilters,
 CollectOptions)``. Plugin commands extend them the same way. For example,

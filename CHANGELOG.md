@@ -22,7 +22,8 @@ Other changes:
 - **`canary.app.bootstrap(BootstrapOptions)` sets canary up without a command line:**
   the directory, workspace, plugins, `-f`/`-c` settings, log level and color that the
   main command-line options give.  `app.start` runs `canary_configure` and
-  `app.shutdown` runs `canary_finish`.  The command line uses them too.
+  `app.shutdown` runs `canary_finish`.  The command line uses them too, and
+  `tui.launch(options)` starts the TUI from Python with them.
 - **The `run` configuration section is deprecated.**  Its timeouts are the top-level
   `timeout` section and its cache directory is `cache:dir`; `run:timeout` and `run:cache`
   are still read, with a warning, for this release.  `run:default_tag` is ignored, with

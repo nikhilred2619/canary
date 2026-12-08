@@ -184,3 +184,13 @@ through the same query surface as :ref:`canary status<basics-status>` and
 :ref:`canary log<canary-log>`, and it launches runs through the same path as
 :ref:`canary run<canary-run>`.  Anything you do in the explorer is reflected in
 the workspace and visible to the ordinary commands, and vice versa.
+
+To start the explorer from Python instead, pass the settings that the command line
+would give to ``tui.launch``:
+
+.. code-block:: python
+
+   from canary import app
+   from _canary import tui
+
+   tui.launch(app.BootstrapOptions(cwd="path/to/workspace"), refresh_interval=5.0)
