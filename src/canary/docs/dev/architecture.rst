@@ -108,6 +108,14 @@ those fields:
   and plugins then read them with ``config.getoption(dest)``, whichever
   interface supplied them.
 
+Before any operation, an interface sets canary up with ``app.bootstrap(BootstrapOptions)``
+(:mod:`_canary.app.lifecycle`): the directory, the workspace directory, the plugins, the
+``-f``/``-c`` settings, the log level and color.  ``app.start`` then runs
+``canary_configure`` and ``app.shutdown`` runs ``canary_finish``.  ``main.main`` calls the
+two steps of ``app.bootstrap`` separately: ``lifecycle.load`` before it parses the command
+line, since the plugins it loads add subcommands and options, and ``lifecycle.configure``
+with the parsed main options after.
+
 Options compose by inheritance: ``RunOptions(SelectionFilters,
 CollectOptions)``. Plugin commands extend them the same way. For example,
 ``canary_hpc.app.HPCRunOptions`` extends ``RunOptions`` and backs ``canary hpc

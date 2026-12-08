@@ -38,6 +38,13 @@ def ensure_loaded() -> None:
         _config = Config.factory()
 
 
+def set_options(options: typing.Any) -> None:
+    """Make *options*, an object with an attribute per option, what ``getoption`` answers."""
+    ensure_loaded()
+    assert _config is not None
+    _config.options = options
+
+
 def load_snapshot(snapshot: dict[str, typing.Any]) -> None:
     global _config
     _config = None

@@ -13,8 +13,10 @@ describes the packages named here.
 
 .. code-block:: text
 
-   main.main                             build the parser (canary_addcommand, canary_addoption),
-     |                                   parse argv, canary_configure
+   main.main                             lifecycle.load (-C, --canary-dir, -p), build the parser
+     |                                   (canary_addcommand, canary_addoption), parse argv,
+     |                                   lifecycle.configure (-f, -c, -v, ...), app.start
+     |                                   (canary_configure)
    cli/run.py  Run.execute               from_namespace(RunOptions, args)
      |
    app.run(RunOptions)                   app/run.py

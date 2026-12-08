@@ -147,7 +147,7 @@ def canary_cmdline_modifyargs(parser: "Parser", args: "argparse.Namespace") -> N
 
     Called after ``canary_cmdline_parse`` has produced a namespace.  Plugins
     may inspect or modify ``args`` in place to normalise values or inject
-    defaults before ``config.set_main_options`` runs.
+    defaults before the main options are applied (``app.lifecycle.configure``).
 
     Args:
         parser: The argument parser.

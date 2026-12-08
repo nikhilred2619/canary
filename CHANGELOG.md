@@ -1,6 +1,6 @@
 # Changelog
 
-## 26.12.8: resource-pool configuration, session config.json, finish hooks after failures, environment variables for config sections, exec prefix setting, exec prefix under flux and canary exec, node id lists, -r requests a pool, timeout and cache sections
+## 26.12.8: resource-pool configuration, session config.json, finish hooks after failures, environment variables for config sections, exec prefix setting, exec prefix under flux and canary exec, node id lists, -r requests a pool, timeout and cache sections, app.bootstrap
 
 Breaking changes:
 
@@ -19,6 +19,10 @@ Breaking changes:
 
 Other changes:
 
+- **`canary.app.bootstrap(BootstrapOptions)` sets canary up without a command line:**
+  the directory, workspace, plugins, `-f`/`-c` settings, log level and color that the
+  main command-line options give.  `app.start` runs `canary_configure` and
+  `app.shutdown` runs `canary_finish`.  The command line uses them too.
 - **The `run` configuration section is deprecated.**  Its timeouts are the top-level
   `timeout` section and its cache directory is `cache:dir`; `run:timeout` and `run:cache`
   are still read, with a warning, for this release.  `run:default_tag` is ignored, with

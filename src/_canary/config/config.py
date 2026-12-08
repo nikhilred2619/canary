@@ -409,38 +409,62 @@ class Config:
         write_config_file(file, {TOP_LEVEL_CONFIG_KEY: data})
 
     def set_main_options(self, args: argparse.Namespace) -> None:
-        """Set main configuration options based on command-line arguments.
+        """Apply the main options of a parsed command line; *args* becomes the options.
 
-        Updates the configuration attributes based on the provided argparse Namespace containing
-        command-line arguments.
-
-        Args:
-            args: An argparse.Namespace object containing command-line arguments.
+        The command-line form of :meth:`apply_main_options`, which also applies the
+        command's ``--timeout``.
         """
+        self.apply_main_options(
+            config_file=args.config_file,
+            config_mods=args.config_mods,
+            debug=bool(args.debug),
+            no_pager=bool(getattr(args, "no_pager", None)),
+            verbosity=(args.v or 0) - (args.q or 0),
+            color=args.color,
+            session_plugins=getattr(args, "session_plugins", None),
+        )
+        if t := getattr(args, "timeout", None):
+            self.set("timeout", {key: float(val) for key, val in t.items()})
+        self.options = args
+
+    def apply_main_options(
+        self,
+        *,
+        config_file: str | None = None,
+        config_mods: dict[str, Any] | None = None,
+        debug: bool = False,
+        no_pager: bool = False,
+        verbosity: int = 0,
+        color: str | None = None,
+        session_plugins: list[str] | None = None,
+    ) -> None:
+        """Apply the settings a canary invocation gives: ``-f``, ``-c``/``-e``, ``-d``,
+        ``--no-pager``, ``-v``/``-q`` (*verbosity*, the count of ``-v`` less that of ``-q``),
+        ``--color`` and ``-p`` (*session_plugins*)."""
         data: dict[str, Any] = {}
 
-        if args.config_file:
-            if fd := read_config_file(args.config_file):
-                data = validate_config(fd, source=f"configuration file {args.config_file}")
+        if config_file:
+            if fd := read_config_file(config_file):
+                data = validate_config(fd, source=f"configuration file {config_file}")
 
-        if args.color is not None:
-            set_color_when(args.color)
+        if color is not None:
+            set_color_when(color)
 
-        if args.debug:
+        if debug:
             data["debug"] = True
 
-        if getattr(args, "no_pager", None):
+        if no_pager:
             data["no_pager"] = True
 
-        if args.config_mods:
-            data = merge_config(data, config_schema.validate(args.config_mods))
+        if config_mods:
+            data = merge_config(data, config_schema.validate(config_mods))
         if envmods := data.get("environment"):
             # -f's and -c/-e's, merged; the scopes' were applied when they loaded.
             self.apply_environment_mods(envmods)
 
         # -v/-q step from the configured level; debug means at least DEBUG.
         base = data.get("log_level") or self.get("log_level") or "INFO"
-        index = log_levels.index(logging.get_levelno(base)) + (args.q or 0) - (args.v or 0)
+        index = log_levels.index(logging.get_levelno(base)) - verbosity
         if data.get("debug") or self.get("debug"):
             index = min(index, log_levels.index(logging.DEBUG))
         levelno = log_levels[max(0, min(len(log_levels) - 1, index))]
@@ -448,11 +472,9 @@ class Config:
         logging.set_level(levelno, only="stream")
 
         persistent_plugins = data.get("plugins") or []
-        session_plugins = normalize_plugin_specs(
-            getattr(args, "session_plugins", None), base=self.invocation_dir
-        )
+        normalized = normalize_plugin_specs(session_plugins, base=self.invocation_dir)
         autoload_plugin = maybe_get_autoload_plugin_spec(base=self.invocation_dir)
-        effective_plugins = list(session_plugins)
+        effective_plugins = list(normalized)
         if autoload_plugin is not None and autoload_plugin not in effective_plugins:
             effective_plugins.append(autoload_plugin)
 
@@ -462,14 +484,7 @@ class Config:
         elif persistent_plugins:
             data["plugins"] = persistent_plugins
 
-        # Put timeouts passed on the command line into the regular configuration
-        if t := getattr(args, "timeout", None):
-            timeouts: dict[str, float] = data.setdefault("timeout", {})
-            for key, val in t.items():
-                timeouts[key] = float(val)
-
         self.data = merge_config(self.data, data)
-        self.options = args
         self.resource_manager.clear()
 
     def apply_environment_mods(self, envmods: dict[str, Any]) -> None:

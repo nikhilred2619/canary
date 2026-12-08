@@ -14,8 +14,8 @@ from typing import TYPE_CHECKING
 from typing import Any
 
 from . import config
+from .app import lifecycle
 from .config import ConfigError
-from .config import config as config_mod
 from .config.argparsing import Parser
 from .config.argparsing import make_argument_parser
 from .stop import SessionTerminated
@@ -24,7 +24,6 @@ from .util import logging
 from .util.banner import banner
 from .util.collections import contains_any
 from .util.rich import colorize
-from .util.rich import set_color_when
 
 if TYPE_CHECKING:
     from .cli.base import CanarySubcommand
@@ -53,12 +52,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.echo:
             a = [os.path.join(sys.prefix, "bin/canary")] + [_ for _ in m.argv if _ != "--echo"]
             sys.stderr.write(shlex.join(a) + "\n")
-        if args.color:
-            set_color_when(args.color)
-        config.set_main_options(args)
-        for key, value in parser.config_settings(args):
-            config.set(key, value)
-        config.resource_manager.clear()  # filled, when first used, from the settings above
+        lifecycle.configure(m.context, bootstrap_options(args), settings=settings(parser, args))
         if args.banner is None:
             # --banner/--no-banner before the subcommand wins; otherwise the subcommand's
             # preference (set_defaults(banner_default=...)) unless -q raised the level above
@@ -66,18 +60,41 @@ def main(argv: list[str] | None = None) -> int:
             # override the global flag.)
             default = bool(getattr(args, "banner_default", False))
             args.banner = default and logging.get_level() <= logging.INFO
-        print_banner()
-        config.pluginmanager.hook.canary_configure(config=config)
+        if args.banner and not os.getenv("CANARY_MAKE_DOCS"):
+            print(colorize(banner()), file=sys.stderr)
+        lifecycle.start(m.context, plugin_options=args)
         command = parser.get_command(args.command)
         if command is None:
             parser.print_help()
             return -1
-        try:
-            if args.canary_profile:
-                return invoke_profiled_command(command, args)
-            return invoke_command(command, args)
-        finally:
-            config.pluginmanager.hook.canary_finish(config=config)
+        if args.canary_profile:
+            return invoke_profiled_command(command, args)
+        return invoke_command(command, args)
+
+
+def bootstrap_options(args: argparse.Namespace) -> lifecycle.BootstrapOptions:
+    """The main options of the parsed command line *args*."""
+    return lifecycle.BootstrapOptions(
+        cwd=args.C,
+        canary_dir=args.canary_dir,
+        plugins=list(args.session_plugins or []),
+        config_file=args.config_file,
+        config_mods=args.config_mods or {},
+        verbosity=(args.v or 0) - (args.q or 0),
+        debug=bool(args.debug),
+        color=args.color,
+        no_pager=bool(getattr(args, "no_pager", None)),
+    )
+
+
+def settings(parser: Parser, args: argparse.Namespace) -> list[tuple[str, Any]]:
+    """The settings the command's options give: ``--timeout`` and the options added
+    with ``config=PATH``."""
+    result: list[tuple[str, Any]] = []
+    if t := getattr(args, "timeout", None):
+        result.append(("timeout", {key: float(val) for key, val in t.items()}))
+    result.extend(parser.config_settings(args))
+    return result
 
 
 class CanaryMain:
@@ -85,47 +102,25 @@ class CanaryMain:
 
     def __init__(self, argv: list[str] | None = None) -> None:
         self.argv: list[str] = list(argv or sys.argv[1:])
+        self.context: lifecycle.Context
 
     def __enter__(self) -> "CanaryMain":
-        """Preparsing is necessary to parse out options that need to take effect before the main
-        program starts up"""
+        """Preparse the options that take effect before the command line is parsed: the
+        plugins (which may add subcommands), ``-C``, ``--canary-dir`` and ``-d``."""
         global reraise
         if contains_any(os.environ.keys(), "CANARY_RERAISE_ERRORS", "GITLAB_CI"):
             reraise = True
         args = Parser(prog="canary").preparse(self.argv, addopts=True)
         if args.debug:
             reraise = True
-        if args.C:
-            if not os.path.exists(args.C):
-                raise ValueError(f"cannot change to {args.C!r}: No such file or directory")
-            os.chdir(args.C)
-
-        # --canary-dir / CANARY_DIR: explicit workspace root, bypasses upward discovery.
-        # CLI flag takes precedence over env var.
-        canary_dir = args.canary_dir or os.environ.get("CANARY_DIR")
-        if canary_dir:
-            from .workspace.workspace import set_workspace_dir
-
-            set_workspace_dir(canary_dir)
-
-        # Consider plugins passed in the environment and the command line early, before parsing the
-        # main command line. This allows plugins to define a subcommand (which must be registered
-        # before it can be run)
-        for spec in config_mod.get_bootstrap_plugin_specs(argv_plugins=args.plugins):
-            config.pluginmanager.consider_plugin_spec(spec)
+        options = lifecycle.BootstrapOptions(
+            cwd=args.C, canary_dir=args.canary_dir, plugins=args.plugins
+        )
+        self.context = lifecycle.load(options)
         return self
 
     def __exit__(self, _ex_type, _ex_value, _ex_traceback):
-        # Use the module-level invocation directory: going through the config
-        # proxy would (re)load configuration, and if loading is what failed it
-        # would raise again from inside this handler.
-        from .config import config as config_mod
-
-        directory = config.invocation_dir if config.is_loaded() else config_mod.invocation_dir
-        try:
-            os.chdir(directory)
-        except OSError:  # pragma: no cover - directory removed during the run
-            pass
+        lifecycle.shutdown(self.context)
 
 
 def invoke_command(command: "CanarySubcommand", args: argparse.Namespace) -> int:
@@ -203,13 +198,6 @@ def determine_plugin_from_tb(tb: traceback.StackSummary) -> None | Any:
             if plugin and frame.filename == filename(plugin):
                 return plugin
     return None
-
-
-def print_banner() -> None:
-    if os.getenv("CANARY_MAKE_DOCS"):
-        return
-    if config.getoption("banner"):
-        print(colorize(banner()), file=sys.stderr)
 
 
 def print_current_config() -> None:
