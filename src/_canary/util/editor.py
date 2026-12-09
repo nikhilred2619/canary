@@ -20,7 +20,6 @@ import shlex
 from types import SimpleNamespace
 from typing import Callable
 
-import _canary.config as config
 from _canary.util import logging
 from _canary.util.filesystem import which
 
@@ -57,7 +56,9 @@ def _find_exe_from_env_var(var: str) -> SimpleNamespace | None:
     return SimpleNamespace(path=path, default_args=args)
 
 
-def editor(*args_in: str, exec_fn: Callable[[str, list[str]], int] = os.execv) -> bool:
+def editor(
+    *args_in: str, exec_fn: Callable[[str, list[str]], int] = os.execv, debug: bool = False
+) -> bool:
     """Invoke the user's editor.
 
     This will try to execute the following, in order:
@@ -76,6 +77,7 @@ def editor(*args_in: str, exec_fn: Callable[[str, list[str]], int] = os.execv) -
 
     Optional Arguments:
         exec_fn: invoke this function to run
+        debug: raise the error of an editor that cannot be executed instead of warning
 
     """
 
@@ -95,7 +97,7 @@ def editor(*args_in: str, exec_fn: Callable[[str, list[str]], int] = os.execv) -
         try:
             return exec_fn(path, args) == 0
         except OSError as e:
-            if config.get("debug"):
+            if debug:
                 raise
 
             # Show variable we were trying to use, if it's from one

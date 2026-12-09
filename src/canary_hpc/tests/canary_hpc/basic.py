@@ -8,8 +8,6 @@ import os
 import re
 import subprocess
 
-import pytest
-
 from _canary.testing import CanaryCommand
 from _canary.util.filesystem import working_dir
 
@@ -170,6 +168,44 @@ def test_batched_legacy(tmpdir):
 
         assert_testresults_contains_basic_tests(12)
         assert_batch_files(expected_count=4)
+
+
+def test_a_batch_configuration_is_its_pool_over_the_session_configuration(tmpdir):
+    with working_dir(tmpdir.strpath, create=True):
+        write_basic_tests(4)
+        run = CanaryCommand("run", in_process=True)
+        cp = run("-w", "-b", "spec=count:2", "-b", "backend=shell", ".")
+        assert_success(cp)
+        files = glob_files_in_session("config.json")
+        assert len(files) == 2
+        for file in files:
+            layer = json.load(open(file))
+            assert set(layer) == {"layer_of", "data"}
+            pool = layer["data"]["resource_pool"]
+            assert [node["id"] for node in pool["nodes"]] == ["0"]  # the batch's one node
+            assert "modifiers" not in pool["additional_properties"]
+            session_file = os.path.normpath(os.path.join(os.path.dirname(file), layer["layer_of"]))
+            assert session_file == os.path.join(file.split("/hpc.batches/")[0], "config.json")
+            assert json.load(open(session_file))["data"]["resource_pool"]["nodes"]
+            assert (
+                _batch_child_pool(file)
+                == json.load(open(os.path.join(os.path.dirname(file), "resource_pool.json")))[
+                    "resource_pool"
+                ]["nodes"]
+            )
+
+
+def _batch_child_pool(config_file: str) -> list:
+    """The pool nodes a batch child builds from its configuration file."""
+    import argparse
+
+    from _canary import config
+    from _canary.config.config import read_snapshot_file
+
+    with config.override():
+        config._config._apply_snapshot(read_snapshot_file(config_file))  # ty: ignore[unresolved-attribute]
+        config._config.options = argparse.Namespace(hpc_cmd="exec")  # ty: ignore[unresolved-attribute]
+        return config.resource_manager.get_pool().getstate()["nodes"]
 
 
 def test_batched_extra_args_legacy(tmpdir):
@@ -348,7 +384,8 @@ def test_hpc_rejects_canary_resource_overrides(tmpdir):
         )
 
         assert cp.returncode != 0
-        assert "Resource-pool overrides are not allowed" in cp.stderr
+        assert "the resource pool was not built by the" in cp.stderr
+        assert "(its source: -r)" in cp.stderr
         assert not os.path.exists("TestResults")
 
 
@@ -371,30 +408,56 @@ def test_hpc_rejects_canary_resource_overrides_legacy(tmpdir):
         )
 
         assert cp.returncode != 0
-        assert "Resource-pool overrides are not allowed" in cp.stderr
+        assert "the resource pool was not built by the" in cp.stderr
+        assert "(its source: -r)" in cp.stderr
         assert not os.path.exists("TestResults")
 
 
-def test_reject_resource_overrides_raises_for_resource_pool_mods():
-    """_reject_canary_resource_overrides raises ValueError when -r is set."""
-    import _canary.config as c
-    from canary_hpc import _reject_canary_resource_overrides
+def test_hpc_rejects_a_configured_pool(tmpdir):
+    with working_dir(tmpdir.strpath, create=True):
+        write_one_basic_test()
+        with open("pool.yaml", "w") as fh:
+            fh.write("canary:\n  resource_pool:\n    nodes:\n")
+            fh.write("    - id: n0\n      resources: {cpus: [{id: '0'}]}\n")
+        hpc = CanaryCommand("hpc", in_process=True)
+        hpc.add_default_args("-f", "pool.yaml")
+        cp = hpc(
+            "run",
+            "-w",
+            "--batch-spec=count=1",
+            "--scheduler=shell",
+            ".",
+            stderr=subprocess.PIPE,
+            encoding="utf-8",
+        )
+        assert cp.returncode != 0
+        assert "(its source: a configured resource_pool)" in cp.stderr
 
-    with c.override():
-        c.options.resource_pool_mods = [{"type": "cpus", "count": 6}]
-        with pytest.raises(ValueError, match="Resource-pool overrides are not allowed"):
-            _reject_canary_resource_overrides(c._config, "shell")
 
-
-def test_reject_resource_overrides_is_noop_without_overrides():
-    """_reject_canary_resource_overrides is a no-op when no overrides are set."""
-    import _canary.config as c
-    from canary_hpc import _reject_canary_resource_overrides
-
-    with c.override():
-        # No resource_pool_mods, no resource_pool_file, no oversubscribe.
-        # Should not raise.
-        _reject_canary_resource_overrides(c._config, "shell")
+def test_hpc_runs_with_oversubscribe_and_its_batches_get_the_slots(tmpdir):
+    with working_dir(tmpdir.strpath, create=True):
+        write_basic_tests(2)
+        hpc = CanaryCommand("hpc", in_process=True)
+        cp = hpc(
+            "run",
+            "-w",
+            "--batch-spec=count=2",
+            "--scheduler=shell",
+            "--oversubscribe",
+            "cpus=2",
+            ".",
+        )
+        assert cp.returncode == 0, cp.stdout
+        files = glob_files_in_session("resource_pool.json")
+        assert len(files) == 2
+        for file in files:
+            pool = json.load(open(file))["resource_pool"]
+            assert pool["additional_properties"]["oversubscribe"] == {"cpus": 2}
+            for node in pool["nodes"]:
+                assert {cpu["slots"] for cpu in node["resources"]["cpus"]} == {2}
+            config_file = os.path.join(os.path.dirname(file), "config.json")
+            child = _batch_child_pool(config_file)
+            assert {cpu["slots"] for node in child for cpu in node["resources"]["cpus"]} == {2}
 
 
 def test_absolute_pythonpath_resolves_relative_entries(tmpdir, monkeypatch):

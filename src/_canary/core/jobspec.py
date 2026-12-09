@@ -374,7 +374,11 @@ class JobSpec:
                 raise InvalidTypeError(key, value)
             rparameters[key] = value
         nodes = rparameters.get("nodes")
-        if nodes is None:
+        if nodes is not None:  # nodes(N): N nodes' worth of every resource in the pool
+            for rtype in resource_types:
+                if (per_node := config.resource_manager.slots_per_node(rtype)) > 0:
+                    rparameters[rtype] = nodes * per_node
+        else:
             nodes = 1
             for rtype, count in rparameters.items():
                 if rtype == "nodes":
@@ -678,20 +682,14 @@ def normalize_options(options: Iterable[str] | None) -> list[str] | None:
 
 
 def default_timeout(keywords: list[str]) -> float:
-    if cli_timeouts := config.getoption("timeout"):
-        for keyword in keywords:
-            if t := cli_timeouts.get(keyword):
-                return float(t)
-        if t := cli_timeouts.get("*"):
-            return float(t)
-        elif t := cli_timeouts.get("default"):
-            return float(t)
+    """The timeout of a test with *keywords*: ``timeout:all``, else that of its first
+    keyword with one, else ``timeout:default``."""
+    if t := config.get_timeout("all"):
+        return t
     for keyword in keywords:
-        if t := config.get(f"run:timeout:{keyword}"):
-            return float(t)
-    if t := config.get("run:timeout:all"):
-        return float(t)
-    return float(config.get("run:timeout:default"))
+        if t := config.get_timeout(keyword):
+            return t
+    return config.get_timeout("default") or 300.0
 
 
 def ceil_div(a: int, b: int) -> int:

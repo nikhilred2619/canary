@@ -24,6 +24,7 @@ sees the same state.
 import contextlib
 import dataclasses
 import json
+import math
 import os
 import signal
 import socket
@@ -33,6 +34,7 @@ import threading
 import time
 from pathlib import Path
 from typing import IO
+from typing import TYPE_CHECKING
 from typing import Any
 
 from _canary import version
@@ -42,6 +44,9 @@ from _canary.util import procutil
 from _canary.util.filesystem import atomic_write
 from _canary.workspace import inuse
 from _canary.workspace.locator import workspace_tag
+
+if TYPE_CHECKING:
+    from _canary.app.lifecycle import BootstrapOptions
 
 logger = logging.get_logger(__name__)
 
@@ -56,13 +61,71 @@ TICK = 0.2
 INTERRUPT_GRACE = 10.0
 #: The variable naming the server's configuration snapshot for a worker.  Canary's start-up
 #: (configuration files, ``-p`` plugins, ``-c`` changes, ``canary_configure``) happens once,
-#: in ``canary server start``; each worker restores it, as every canary child does.
+#: in ``canary server start`` or :func:`serve`; each worker restores it, as every canary
+#: child does.
 CONFIG_ENV = "CANARY_SERVER_CONFIG"
 #: Default of ``server:retain_days``: finished requests older than this are pruned at start.
 RETAIN_DAYS = 7
 #: Defaults of ``server:read_workers`` and ``server:read_timeout`` (seconds).
 READ_WORKERS = 4
 READ_TIMEOUT = 300
+
+
+def serve(
+    options: "BootstrapOptions | None" = None,
+    *,
+    wipe: bool = False,
+    accept_single_user: bool = False,
+) -> None:
+    """Set canary up as *options* say, serve the workspace until stopped, and shut down.
+
+    The entry point for running the server from Python.  The workspace is the one
+    :func:`workspace_root` gives for the directory canary is set up in (``options.cwd``),
+    with *wipe* as ``canary server start -w``.  The server is a beta capability for
+    single-user use: whoever can submit work can run code as the user who serves, so
+    *accept_single_user* must be true.  ``canary server start`` runs :class:`Server`
+    itself, as the command line has already set canary up.
+    """
+    from ...app import lifecycle
+
+    if not accept_single_user:
+        raise ValueError(
+            "the canary server is a beta capability for single-user use only: pass "
+            "accept_single_user=True to start it (see 'canary learn capabilities "
+            "server.security')"
+        )
+    ctx = lifecycle.bootstrap(options or lifecycle.BootstrapOptions())
+    try:
+        lifecycle.start(ctx)
+        Server(workspace_root(os.getcwd(), wipe=wipe)).run()
+    finally:
+        lifecycle.shutdown(ctx)
+
+
+def workspace_root(where: str, *, wipe: bool = False) -> Path:
+    """The root of the workspace a server started in *where* serves, created if needed.
+
+    As for ``canary run``: the workspace found from *where* is used, or one is created
+    there.  *wipe* removes only the workspace located exactly at *where*, never an
+    enclosing one, and never one a live server owns, and creates a fresh one.
+    """
+    from _canary.workspace.workspace import NotAWorkspaceError
+    from _canary.workspace.workspace import Workspace
+
+    if wipe:
+        existing = Workspace.workspace_at(where)
+        if existing is None and (anchor := Workspace.find_anchor(start=where)) is not None:
+            raise ValueError(
+                f"-w: {where} is inside the workspace at {anchor}, which will not be wiped "
+                f"implicitly.  Run from {anchor} or use 'canary rm {anchor}' first."
+            )
+        Workspace.detach(where)
+        return Workspace.create(path=where).root
+    try:
+        return Workspace.load(start=where).root
+    except NotAWorkspaceError:
+        logger.info(f"[bold]Creating[/] a canary workspace in {os.path.abspath(where)}")
+        return Workspace.create(path=where).root
 
 
 class ServerRunningError(Exception):
@@ -165,11 +228,17 @@ class Server:
         self.info_file = self.dir / "server.json"
         self.config_file = self.dir / "config.json"
         self._stop = threading.Event()
+        #: Set by the signal handlers, which must not take a lock (see _install_signal_handlers).
+        self._signalled = False
         self.info: ServerInfo | None = None
         self._running: _Running | None = None
 
     def request_stop(self) -> None:
         self._stop.set()
+
+    def stopping(self) -> bool:
+        """Whether the server has been asked to stop."""
+        return self._signalled or self._stop.is_set()
 
     def run(self) -> None:
         """Serve until asked to stop."""
@@ -204,7 +273,7 @@ class Server:
             self._recover()
             inbox.recover(self.workspace_root, reads, registry)
             last_heartbeat = 0.0
-            while not self._stop.is_set():
+            while not self.stopping():
                 if not self._workspace_exists():
                     self._workspace_gone()
                     return
@@ -374,8 +443,12 @@ class Server:
 
         running = self._running
         assert running is not None
-        if (running.directory / "cancel").exists() and running.proc.poll() is None:
-            self._interrupt(running, reason="cancelled")
+        if running.interrupt_reason is None and (running.directory / "cancel").exists():
+            if running.proc.poll() is None:
+                running.interrupt_reason = "cancelled"
+        if running.interrupt_reason is not None:
+            if running.escalate():
+                self._finish_interrupted(running)
             return
         code = running.proc.poll()
         if code is None:
@@ -386,21 +459,23 @@ class Server:
         self._running = None
 
     def _interrupt(self, running: "_Running", *, reason: str) -> None:
-        """Stop the request's child (SIGINT, then SIGTERM, then SIGKILL) and record it."""
+        """Stop the request's child and record it, beating meanwhile: the server is alive."""
+        if running.interrupt_reason is None:
+            running.interrupt_reason = reason
+        last_heartbeat = 0.0
+        while not running.escalate():
+            if time.time() - last_heartbeat >= HEARTBEAT_INTERVAL:
+                with contextlib.suppress(OSError):
+                    self._heartbeat()
+                last_heartbeat = time.time()
+            time.sleep(TICK)
+        self._finish_interrupted(running)
+
+    def _finish_interrupted(self, running: "_Running") -> None:
         from ...api import requests
 
-        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGKILL):
-            if running.proc.poll() is not None:
-                break
-            try:
-                os.killpg(running.proc.pid, sig)
-            except ProcessLookupError:
-                break
-            try:
-                running.proc.wait(INTERRUPT_GRACE)
-            except subprocess.TimeoutExpired:
-                continue
         running.finish_output()
+        reason = running.interrupt_reason or "interrupted"
         state = "cancelled" if reason == "cancelled" else "failed"
         requests.finish(running.directory, state, returncode=running.proc.poll(), reason=reason)
         requests.work_queue(self.workspace_root).ack(running.path)
@@ -440,7 +515,7 @@ class Server:
         self.info.beat += 1
         queued = len(requests.queued_ids(self.workspace_root))
         doc = self.info.public(running=int(self._running is not None), queued=queued)
-        atomic_write(self.info_file, json.dumps(doc, indent=2))
+        atomic_write(self.info_file, json.dumps(doc, indent=2), mode=requests.file_mode())
 
     def _write_config(self) -> None:
         from _canary import config
@@ -456,7 +531,13 @@ class Server:
     def _install_signal_handlers(self) -> dict[int, Any]:
         if threading.current_thread() is not threading.main_thread():
             return {}
-        handler = lambda signum, frame: self.request_stop()
+
+        # Python runs a handler in the main thread between bytecodes, possibly while that
+        # thread is inside Event.set() or Event.wait() holding the event's lock; a handler
+        # calling set() would then block on that lock forever.  The loop polls the flag.
+        def handler(signum: int, frame: Any) -> None:
+            self._signalled = True
+
         return {
             sig: signal.signal(sig, handler)
             for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
@@ -477,11 +558,50 @@ class _Running:
     directory: Path
     request_id: str
     copiers: list[threading.Thread] = dataclasses.field(default_factory=list)
+    #: Why the request is being interrupted, once it is.
+    interrupt_reason: str | None = None
+    #: The signals still to send its process group, and when the next is due.
+    signals: list[int] = dataclasses.field(
+        default_factory=lambda: [signal.SIGINT, signal.SIGTERM, signal.SIGKILL]
+    )
+    next_signal: float = 0.0
+
+    def escalate(self) -> bool:
+        """Signal the child's process group if a signal is due; return whether it is gone.
+
+        A signal goes every ``INTERRUPT_GRACE`` seconds until the group is empty, never
+        waiting, so the caller keeps serving.  The group outlives the child when one of the
+        child's own children ignores the signal that ended it.  A group still there
+        ``INTERRUPT_GRACE`` after SIGKILL (a process in uninterruptible sleep, say) is left.
+        """
+        self.proc.poll()
+        if not _group_exists(self.proc.pid):
+            self.proc.wait()
+            return True
+        if time.monotonic() < self.next_signal:
+            return False
+        if not self.signals:
+            logger.warning(f"Request {self.request_id}'s processes did not exit after SIGKILL")
+            return True
+        with contextlib.suppress(OSError):
+            os.killpg(self.proc.pid, self.signals.pop(0))
+        self.next_signal = time.monotonic() + INTERRUPT_GRACE
+        return False
 
     def finish_output(self, timeout: float = 10.0) -> None:
         """Wait until the child's output has been copied (its pipes have closed)."""
         for copier in self.copiers:
             copier.join(timeout)
+
+
+def _group_exists(pgid: int) -> bool:
+    try:
+        os.killpg(pgid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass  # it holds a process the server may not signal
+    return True
 
 
 def _copy(pipe: IO[bytes], path: Path) -> threading.Thread:
@@ -540,6 +660,7 @@ def install_carl(workspace_root: Path) -> Path:
     from importlib import resources
 
     script = resources.files("_canary.service.fs").joinpath("carl.sh").read_text()
+    script = script.replace("@OBSERVE_FOR@", str(math.ceil(OBSERVE_FOR)))
     path = Path(workspace_root) / "share" / "carl"
     path.parent.mkdir(exist_ok=True)
     atomic_write(path, script)

@@ -134,11 +134,11 @@ hpc run``).  No extra configuration is needed.
 How it works
 ~~~~~~~~~~~~
 
-Before submitting an HPC batch or spawning a worker process, Canary serialises
-its full configuration — including the list of loaded plugins — into a JSON
-snapshot.  The child process receives this snapshot via the ``CANARYCFGFILE``
-environment variable, restores the configuration, and re-loads every plugin
-listed in it.
+Canary serialises its full configuration, including the list of loaded plugins,
+into a JSON snapshot: once per session, in the session's ``config.json``, and in
+memory for each worker process.  Jobs and HPC batches receive the file in the
+``CANARYCFGFILE`` environment variable (a batch's is a layer over the session's),
+restore the configuration, and re-load every plugin listed in it.
 
 ``PYTHONPATH`` is forwarded automatically with all relative entries resolved
 to absolute paths against the invocation directory, so plugin modules that are

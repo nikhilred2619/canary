@@ -474,7 +474,7 @@ Debug Configuration Example
 
    # Run with debug logging and detailed output
    CANARY_LOG_LEVEL=DEBUG canary flux run -d \
-     --timeout queue=1h,allocation=4h \
+     --timeout queue=1h --timeout allocation=4h \
      ./basic
 
 Debug Environment Variables

@@ -129,7 +129,7 @@ def _get_workspace_override() -> Path | None:
         candidate = Path(env)
     else:
         try:
-            opt = config.getoption("canary_dir")
+            opt = config.bootstrap.get("canary_dir")
         except Exception:  # config not loadable in this context
             opt = None
         if opt:
@@ -398,8 +398,9 @@ class Workspace:
         tmp_db = WorkspaceDatabase.create(tmp_root)
         file = tmp_root / config_mod.LOCAL_CONFIG_FILENAME
         cfg: dict[str, Any] = {}
-        if mods := config.getoption("config_mods"):
-            cfg.update(mods)
+        if mods := config.bootstrap.get("config_mods"):
+            # Resource-pool overrides are for the invocation, never the workspace's.
+            cfg.update({k: v for k, v in mods.items() if k != "resource_pool"})
         # Persist plugin paths RELATIVE to the workspace anchor (the directory
         # containing .canary) so the same tree resolves them regardless of the
         # absolute mount point it is accessed through (e.g. /gpfs on the host

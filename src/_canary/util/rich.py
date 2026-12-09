@@ -10,6 +10,7 @@ Provides ``colorize`` (renders Rich markup to ANSI or plain text),
 Also exports ``bold`` and ``code`` convenience formatters.
 """
 
+import functools
 import os
 import re
 import sys
@@ -108,11 +109,48 @@ def colorize(message: str, *, color: bool | None = None) -> str:
     buffer.seek(0)
     buffer.truncate(0)
 
-    # Parse markup safely
-    text = Text.from_markup(message)
+    from rich.errors import MarkupError
+
+    try:
+        text = Text.from_markup(_literal_unknown_tags(message))
+    except MarkupError:
+        text = Text(message)
 
     console.print(text, end="")
     return buffer.getvalue()  # type: ignore
+
+
+def _literal_unknown_tags(message: str) -> str:
+    """*message* with every bracketed part that is not a Rich style escaped.
+
+    Messages interpolate paths, names and error text, so ``[abc]`` or ``[/tmp/x.log]`` in
+    one is data: Rich would drop the first and refuse the second.
+    """
+    from rich.markup import RE_TAGS
+
+    def literal(match: re.Match) -> str:
+        whole, backslashes, tag = match.groups()
+        if len(backslashes) % 2 or _is_style(tag):
+            return whole
+        return f"{backslashes}\\[{tag}]"
+
+    return RE_TAGS.sub(literal, message)
+
+
+@functools.cache
+def _is_style(tag: str) -> bool:
+    from rich.style import Style
+
+    name = tag[1:] if tag.startswith("/") else tag
+    if not name.strip():
+        return tag == "/"
+    if name.startswith("@") or "=" in name:
+        return False
+    try:
+        Style.parse(name)
+    except Exception:
+        return False
+    return True
 
 
 def clen(string):

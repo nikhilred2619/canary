@@ -231,12 +231,18 @@ def job_log(spec_id: str, *, stream: str = "stdout") -> str:
     execution directory.  Returns an empty string when the job has not produced
     that stream (e.g. it never ran, or wrote no stderr), so callers -- an
     interface showing a not-yet-run job -- do not have to special-case a missing
-    file.
+    file.  Bytes that are not valid UTF-8 are replaced with U+FFFD.
 
     Raises:
         ValueError: If *spec_id* matches no job in the workspace.
     """
-    job = Workspace.load().find(job=spec_id)
+    workspace = Workspace.load()
+    try:
+        job = workspace.find(job=spec_id)
+    except ValueError:
+        if workspace.db.resolve_spec_id(spec_id) is None:
+            raise
+        return ""
     if stream == "stderr":
         relpath = job.stderr
     else:
@@ -246,7 +252,7 @@ def job_log(spec_id: str, *, stream: str = "stdout") -> str:
     path = job.workspace.joinpath(relpath)
     if not path.exists():
         return ""
-    return path.read_text()
+    return path.read_text(errors="replace")
 
 
 class WorkspaceSummary(TypedDict):

@@ -13,6 +13,7 @@ import time
 import pytest
 
 from _canary import config
+from _canary.service.fs import inbox
 from _canary.service.fs import server
 from _canary.service.fs.testing import Serving
 from _canary.service.fs.testing import cancel
@@ -134,8 +135,17 @@ def test_public_documents_hold_no_path_pid_or_host(root, serving):
         ({"path": "/canary/run", "request": {"pathspec": ["ok"], "wipe_workspace": True}}, 400),
         ({"path": "/canary/run", "request": {"pathspec": ["ok"]}, "cwd": "/"}, 400),
         ({"path": "/canary/run", "request": {"pathspec": ["ok"]}, "cwd": "ok/../.."}, 400),
+        ("[" * 200_000, 400),
     ],
-    ids=["bad-json", "unknown-key", "unknown-route", "wipe", "absolute-cwd", "escaping-cwd"],
+    ids=[
+        "bad-json",
+        "unknown-key",
+        "unknown-route",
+        "wipe",
+        "absolute-cwd",
+        "escaping-cwd",
+        "too-deep-json",
+    ],
 )
 def test_a_rejected_request_ends_with_a_result(root, serving, envelope, status_code):
     drop(root, "no", envelope)
@@ -160,6 +170,38 @@ def test_a_bad_file_name_is_moved_to_rejected(root, serving):
     rejected = server_dir(root) / "rejected"
     wait_for(lambda: (rejected / "-bad name.json.reason").exists(), 10)
     assert (rejected / "-bad name.json").exists()
+
+
+@pytest.mark.parametrize("left_in_accepting", [False, True], ids=["inbox", "accepting"])
+def test_a_file_whose_accept_raises_is_rejected_and_the_server_carries_on(
+    root, monkeypatch, left_in_accepting
+):
+    original = inbox.accept
+
+    def accept(request_id, *args, **kwargs):
+        if request_id == "poison":
+            raise RuntimeError("boom")
+        return original(request_id, *args, **kwargs)
+
+    monkeypatch.setattr(inbox, "accept", accept)
+    if left_in_accepting:  # by a server that died accepting it
+        Serving(root).start().stop()
+        (server_dir(root) / "accepting" / "poison.json").write_text(
+            json.dumps({"path": "/canary/status"})
+        )
+    else:
+        drop(root, "poison", {"path": "/canary/status"})
+    serving = Serving(root).start()
+    try:
+        rejected = server_dir(root) / "rejected"
+        wait_for(lambda: (rejected / "poison.json.reason").exists(), 10)
+        drop(root, "after", {"path": "/canary/status"})
+        assert wait_result(root, "after")["state"] == "done"
+    finally:
+        serving.stop()
+    reason = (rejected / "poison.json.reason").read_text()
+    assert reason.startswith("500 ") and "boom" in reason
+    assert not (server_dir(root) / "accepting" / "poison.json").exists()
 
 
 # ---------------------------------------------------------------- cancel, stop
@@ -252,8 +294,9 @@ def test_old_finished_requests_and_rejections_are_pruned_at_start(root, serving)
     for path in rejected.iterdir():
         os.utime(path, (long_ago, long_ago))
     serving.start()
-    assert not request_dir(root, "old").exists() and request_dir(root, "new").exists()
-    assert list(rejected.iterdir()) == []
+    # start() returns once server.json exists; the server prunes just after writing it.
+    wait_for(lambda: not request_dir(root, "old").exists() and not any(rejected.iterdir()), 10)
+    assert request_dir(root, "new").exists()
 
 
 def test_retention_is_configurable(root, monkeypatch):

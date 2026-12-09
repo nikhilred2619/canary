@@ -107,3 +107,43 @@ def test_done_checkin_failure_leaves_job_busy() -> None:
     assert job.id in q._busy
     assert job.id not in q._finished
     assert pool.checked_in == []
+
+
+def test_job_deferred_before_its_dependency_retires_is_returned_in_the_same_get() -> None:
+    import heapq
+
+    from _canary.core.job import JobPhase
+    from _canary.execution.queue import HeapSlot
+
+    class Blocked(DummyJob):
+        """Retired by the queue, as a job blocked by a failed dependency is."""
+
+        def refresh_readiness(self) -> None:
+            self.state.phase = JobPhase.DONE
+
+        def is_runnable(self) -> bool:
+            return False
+
+    class Waiter(DummyJob):
+        """Ready once *upstream* is done, whatever its status (``when="always"``)."""
+
+        def __init__(self, upstream: DummyJob) -> None:
+            super().__init__(id="w" * 64)
+            self.upstream = upstream
+
+        def is_ready(self) -> bool:
+            return self.upstream.state.is_done()
+
+    class Pool(FakePool):
+        def checkout(self, resources, timeout=None):
+            return {}
+
+    blocked = Blocked(id="b" * 64)
+    waiter = Waiter(blocked)
+    q = ResourceQueue(lock=threading.Lock(), resource_pool=cast(Any, Pool()), jobs=None)
+    # The waiter is popped first, while its upstream is still pending.
+    heapq.heappush(q._heap, HeapSlot(job=cast(BaseJob, waiter), cost=(0, 0.0), costed=True))
+    heapq.heappush(q._heap, HeapSlot(job=cast(BaseJob, blocked), cost=(0, 1.0), costed=True))
+
+    assert q.get() is waiter
+    assert blocked.id in q._finished

@@ -5,7 +5,7 @@
 """Tests for keyword-specific timeout configuration applied at spec generation.
 
 Verifies that a PYT test marked with a keyword receives the configured
-``run:timeout:<keyword>`` value when specs are collected.
+``timeout:<keyword>`` value when specs are collected.
 """
 
 from pathlib import Path
@@ -32,8 +32,8 @@ def isolated_config(tmp_path, monkeypatch):
 
 
 def test_keyword_timeout_config_applied_during_collection(tmp_path):
-    """run:timeout:<keyword> config is reflected in the generated spec's timeout."""
-    _canary.config.set("run:timeout:baz", "4m")
+    """timeout:<keyword> config is reflected in the generated spec's timeout."""
+    _canary.config.set("timeout:baz", "4m")
 
     workspace = Workspace.create(tmp_path)
     f = HERE / "keyword_timeout.pyt"

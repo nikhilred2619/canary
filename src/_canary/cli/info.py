@@ -15,7 +15,7 @@ from ..util import yaml_helper as yaml
 from .base import CanarySubcommand
 
 if TYPE_CHECKING:
-    from ..config.argparsing import Parser
+    from .argparsing import Parser
 
 
 @hookimpl
@@ -94,9 +94,10 @@ class Info(CanarySubcommand):
             table.add_row(str(i), spec.id[:7], spec.display_name(resolve=True, style="rich"))
         console = rich.console.Console()
         groups = rich.console.Group(fh.getvalue(), table)
+        from .. import config
         from ..util.pager import page_rich
 
-        page_rich(console, groups, len(specs))
+        page_rich(console, groups, len(specs), no_pager=config.get("no_pager"))
 
     def print_workspace_info_json(self) -> None:
         """Emit JSON with root, version, spec count, test roots, sessions, and tags to stdout."""

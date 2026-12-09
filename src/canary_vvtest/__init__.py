@@ -128,11 +128,10 @@ def canary_runteststart(case: "canary.Job") -> None:
 @canary.hookimpl(tryfirst=True)
 def canary_runtest_rebaseline(case: "canary.Job") -> None:
     if case.spec.file_path.suffix == ".vvt":
-        # Regenerate vvtest_util.py so the baseline script sees is_baseline=True
-        # (the command is "rebaseline" here); the file was written for "run".
-        # Runs before the builtin default that executes the baseline script.
+        # The baseline script runs after this hook (tryfirst) and reads is_baseline from
+        # vvtest_util.py, which the run wrote with is_baseline=False.
         with canary.filesystem.working_dir(case.workspace.dir):
-            write_vvtest_util(case)
+            write_vvtest_util(case, baseline=True)
 
 
 @canary.hookimpl
@@ -201,10 +200,10 @@ class AnalyzeAction(argparse.Action):
         setattr(namespace, "canary_vvtest", opts)
 
 
-def write_vvtest_util(job: "canary.Job", stage: str = "run") -> None:
+def write_vvtest_util(job: "canary.Job", *, baseline: bool = False) -> None:
     if not job.spec.file_path.suffix == ".vvt":
         return
-    attrs = get_vvtest_attrs(job)
+    attrs = get_vvtest_attrs(job, baseline=baseline)
     with job.workspace.openfile("vvtest_util.py", "w") as fh:
         fh.write("import os\n")
         fh.write("import sys\n")
@@ -220,7 +219,7 @@ def write_vvtest_util(job: "canary.Job", stage: str = "run") -> None:
 
 
 @typing.no_type_check
-def get_vvtest_attrs(job: "canary.Job") -> dict:
+def get_vvtest_attrs(job: "canary.Job", *, baseline: bool = False) -> dict:
     attrs = {}
     compiler_spec = None
     if vendor := canary.config.get("cmake:compiler:vendor"):
@@ -235,8 +234,8 @@ def get_vvtest_attrs(job: "canary.Job") -> dict:
     attrs["TESTROOT"] = str(job.workspace.root)
     attrs["VVTESTSRC"] = ""
     attrs["PROJECT"] = ""
-    attrs["OPTIONS"] = canary.config.getoption("on_options") or []
-    attrs["OPTIONS_OFF"] = canary.config.getoption("off_options") or []
+    attrs["OPTIONS"] = job.spec.options or []  # those -o options its generation used
+    attrs["OPTIONS_OFF"] = []
     attrs["SRCDIR"] = str(job.spec.file.parent)
     attrs["TIMEOUT"] = job.spec.timeout
     attrs["KEYWORDS"] = job.spec.keywords
@@ -256,7 +255,7 @@ def get_vvtest_attrs(job: "canary.Job") -> dict:
     attrs["opt_analyze"] = attrs["is_analysis_only"] = analyze_check
 
     attrs["is_analyze"] = "multicase" in job.spec.attributes
-    attrs["is_baseline"] = canary.config.getoption("command") == "rebaseline"
+    attrs["is_baseline"] = baseline
     attrs["PARAM_DICT"] = job.spec.parameters or {}
     for key, val in job.spec.parameters.items():
         attrs[key] = val

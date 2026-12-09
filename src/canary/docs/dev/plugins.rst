@@ -31,9 +31,9 @@ used:
 #. **The developer plugin.** In an editable git checkout, ``dev/`` (the
    ``canary pre-commit`` command) is loaded.
 
-Then ``CanaryMain`` adds the *bootstrap* plugins before it parses the command
-line, so that they can add subcommands
-(``config.get_bootstrap_plugin_specs``):
+Then :func:`_canary.app.lifecycle.load`, the first step of ``app.bootstrap``, adds
+the *bootstrap* plugins.  The command line calls it before it parses the command line,
+so that they can add subcommands (``config.get_bootstrap_plugin_specs``):
 
 #. ``CANARY_PLUGINS``, a list of modules from the environment;
 #. ``-p NAME`` from the command line (``-p no:NAME`` blocks a plugin); and

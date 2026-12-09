@@ -6,6 +6,8 @@ import time
 from typing import Any
 from typing import cast
 
+import pytest
+
 from _canary.core.job import BaseJob
 from _canary.core.job import JobPhase
 from _canary.core.job import JobState
@@ -96,12 +98,14 @@ class DummyQueue:
     def __init__(self) -> None:
         self.done_jobs: list[BaseJob] = []
         self.cleared: str | None = None
+        self.cleared_reason: str | None = None
 
     def done(self, job: BaseJob) -> None:
         self.done_jobs.append(job)
 
     def clear(self, status: str = "CANCELLED", reason: str | None = None, code: int = -1) -> None:
         self.cleared = status
+        self.cleared_reason = reason
 
     def jobs(self) -> list[BaseJob]:
         return []
@@ -276,9 +280,7 @@ def test_handle_job_died_with_exitcode_marks_error() -> None:
     assert job.timekeeper._finished > 0
 
 
-def test_terminate_all_marks_inflight_jobs_cancelled() -> None:
-    import signal
-
+def test_interrupt_all_marks_inflight_jobs_interrupted() -> None:
     queue = DummyQueue()
     executor = make_executor(queue)
     events = add_listener(executor)
@@ -291,7 +293,7 @@ def test_terminate_all_marks_inflight_jobs_cancelled() -> None:
     # Avoid interacting with real worker processes.
     executor._shutdown_workers = lambda: None  # type: ignore[method-assign]
 
-    executor._terminate_all(signal.SIGINT)
+    executor._interrupt_all()
 
     assert job.state.is_done()
     # A Ctrl-C (SIGINT) is reported as INTERRUPTED (keyboard interrupt), not a
@@ -306,9 +308,9 @@ def test_terminate_all_marks_inflight_jobs_cancelled() -> None:
     assert job.timekeeper._finished > 0
 
 
-def test_terminate_all_marks_inflight_jobs_error_for_non_interrupt() -> None:
-    import signal
-
+def test_session_timeout_times_out_running_jobs_and_cancels_queued_ones() -> None:
+    """Regression: the session timeout reported every running and queued job as
+    ERROR 'Job terminated with signal 12'."""
     queue = DummyQueue()
     executor = make_executor(queue)
 
@@ -317,15 +319,37 @@ def test_terminate_all_marks_inflight_jobs_error_for_non_interrupt() -> None:
 
     executor.submitted[job.id] = slot
     executor._shutdown_workers = lambda: None  # type: ignore[method-assign]
+    executor._check_for_leaks = lambda: None  # type: ignore[method-assign]
 
-    executor._terminate_all(signal.SIGUSR2)
+    with pytest.raises(TimeoutError, match="exceeded time out of 7.0 s"):
+        executor._time_out_session(7.0)
 
     assert job.state.is_done()
-    assert job.status.outcome.name == "ERROR"
+    assert job.status.outcome.name == "TIMEOUT"
+    assert "session exceeded time out of 7.0 s" in (job.status.reason or "")
     assert job.id in executor.finished
     assert queue.done_jobs == [job]
-    assert queue.cleared == "ERROR"
+    assert queue.cleared == "CANCELLED"
+    assert (queue.cleared_reason or "").startswith("Not started: test session exceeded")
     assert job.timekeeper._finished > 0
+
+
+def test_stopping_shuts_the_workers_down_before_closing_their_jobs() -> None:
+    """A terminated worker saves its job as interrupted on its way out, so the executor's
+    status must be saved after the worker is gone."""
+    queue = DummyQueue()
+    executor = make_executor(queue)
+
+    job = DummyJob()
+    slot = ExecutionSlot(job=cast(BaseJob, job), qrank=1, qsize=1, worker_id=0)
+    executor.running[job.id] = slot
+    done_at_shutdown = []
+    executor._shutdown_workers = lambda: done_at_shutdown.append(job.state.is_done())  # type: ignore[method-assign]
+
+    executor._interrupt_all()
+
+    assert done_at_shutdown == [False]
+    assert job.state.is_done()
 
 
 def test_resource_queue_clear_cancels_pending_jobs_terminally() -> None:

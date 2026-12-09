@@ -12,7 +12,6 @@ import json as rawjson
 import math
 import numbers
 import os
-import shutil
 import traceback
 import uuid
 from abc import ABC
@@ -96,7 +95,9 @@ class Dependency:
     when: str | None
 
     def __serialize__(self) -> dict[str, Any]:
-        return {"job": self.job, "when": self.when}
+        # The upstream job is stored once, in the ``upstream`` table of the job being
+        # saved (Job.__serialize__): nested here, it was repeated on every path to it.
+        return {"job": {"id": self.job.id}, "when": self.when}
 
     @classmethod
     def __deserialize__(cls, d: dict) -> "Dependency":
@@ -210,10 +211,10 @@ class Measurements:
 #: Set in a job's environment: its lock file, id and session (``canary annotate`` reads them).
 LOCKFILE_ENV = "CANARY_LOCKFILE"
 SESSIONS_DIR_ENV = "CANARY_SESSIONS_DIR"
-#: Largest input (file or directory, in bytes) ``--snapshot-inputs=small`` copies.
-SNAPSHOT_SMALL_LIMIT = 1_000_000
 JOB_ID_ENV = "CANARY_JOB_ID"
 SESSION_ENV = "CANARY_SESSION"
+#: A session's configuration, in its directory.
+SESSION_CONFIG_FILE = "config.json"
 
 
 def default_author() -> str:
@@ -472,6 +473,32 @@ def find_dependency(
     return matches[0] if matches else None
 
 
+class _UpstreamJob:
+    """A job in its dependent's ``upstream`` table, stored without a table of its own."""
+
+    __slots__ = ("job",)
+
+    def __init__(self, job: "Job") -> None:
+        self.job = job
+
+    def __serialize__(self) -> dict[str, Any]:
+        return self.job._fields()
+
+    @classmethod
+    def __deserialize__(cls, d: dict[str, Any]) -> "Job":
+        return Job.__deserialize__(d)
+
+
+def _resolve(dep: Dependency, table: Mapping[str, "Job"]) -> Dependency:
+    """*dep* with its upstream taken from *table*, if it holds only the upstream's id.
+
+    Lock files written before the ``upstream`` table nest the whole upstream job.
+    """
+    if isinstance(dep.job, Mapping):
+        return Dependency(job=table[dep.job["id"]], when=dep.when)
+    return dep
+
+
 class Job(BaseJob):
     def __init__(
         self,
@@ -500,6 +527,8 @@ class Job(BaseJob):
 
         self.dependencies: list[Dependency] = dependencies or []
         self.records: list[dict[str, Any]] = []
+        #: Arguments the run adds to the job's command line (``canary run ... -- ARGS``).
+        self.script_args: list[str] = []
 
     def __eq__(self, other) -> bool:
         if not isinstance(other, Job):
@@ -513,6 +542,10 @@ class Job(BaseJob):
         return self.spec.display_name()
 
     def __serialize__(self) -> dict[str, Any]:
+        upstream = {job.id: _UpstreamJob(job) for job in self.upstream_jobs()}
+        return self._fields() | {"upstream": upstream}
+
+    def _fields(self) -> dict[str, Any]:
         return super().__serialize__() | {
             "spec": self.spec,
             "workspace": self.workspace,
@@ -522,6 +555,7 @@ class Job(BaseJob):
             "rparameters": self.rparameters,
             "mask": self._mask,
             "records": self.records,
+            "script_args": self.script_args,
         }
 
     @classmethod
@@ -543,6 +577,10 @@ class Job(BaseJob):
         if mask := d.get("mask"):
             obj._mask = mask
         obj.records = list(d.get("records") or [])
+        obj.script_args = list(d.get("script_args") or [])
+        if table := d.get("upstream"):
+            for job in (*table.values(), obj):
+                job.dependencies = [_resolve(dep, table) for dep in job.dependencies]
         return obj
 
     def add_record(self, kind: str, record: dict[str, Any], *, author: str) -> dict[str, Any]:
@@ -574,6 +612,17 @@ class Job(BaseJob):
     @property
     def upstreams(self) -> list["Job"]:
         return [d.job for d in self.dependencies]
+
+    def upstream_jobs(self) -> list["Job"]:
+        """Every job this one depends on, directly or not, each once."""
+        seen: dict[str, Job] = {}
+        stack = list(self.upstreams)
+        while stack:
+            job = stack.pop()
+            if job.id not in seen and job is not self:
+                seen[job.id] = job
+                stack.extend(job.upstreams)
+        return list(seen.values())
 
     def get_dependency(self, name: str | None = None, /, **params: Any) -> "Job | None":
         """The dependency named *name* (name or family) whose parameters include *params*."""
@@ -743,12 +792,6 @@ class Job(BaseJob):
 
         requests = [NodeRequest() for _ in range(nodes)]
 
-        # Multi-node tests are treated as whole-node reservations.
-        # The per-node resource entries are minimum requirements for placement.
-        if nodes > 1:
-            for request in requests:
-                request.exclusive = True
-
         for name, value in self.rparameters.items():
             if name == "nodes":
                 continue
@@ -839,8 +882,7 @@ class Job(BaseJob):
             self.add_record("dependency", dependency_record(dep), author="canary")
         self.workspace.remove(missing_ok=True)
         self.create_workspace()
-        copy_all_resources: bool = config.getoption("copy_all_resources", False)
-        snapshot_inputs: str = config.getoption("snapshot_inputs", "none") or "none"
+        copy_all_resources = bool(config.get("copy_all_resources"))
         input_inventory: list[dict[str, Any]] = []
         prefix = datetime.datetime.now().strftime("%Y-%m-%d-%H:%M:%S.%f")
         with open(self.workspace.joinpath(self.stdout), "a") as file:
@@ -876,12 +918,6 @@ class Job(BaseJob):
                 input_inventory.append(
                     _input_record(self.spec.file.parent / b.dst, str(b.src), "baseline")
                 )
-        if snapshot_inputs != "none":
-            limit = SNAPSHOT_SMALL_LIMIT if snapshot_inputs == "small" else None
-            for item in input_inventory:
-                snapshot = Path(".canary/inputs") / item["dest"]
-                if _snapshot(Path(item["source"]), self.workspace.dir / snapshot, limit=limit):
-                    item["snapshot"] = str(snapshot)
         self.add_measurement("inputs", input_inventory, replace=True)
 
     def run(self) -> None:
@@ -1073,7 +1109,12 @@ class Job(BaseJob):
         self.timekeeper.sync(obj.timekeeper)
 
     def set_runtime_env(self, env: MutableMapping[str, str]) -> None:
-        env[config.CONFIG_ENV_CFG64] = config.serialize()
+        if file := config.file:
+            env[config.CONFIG_ENV_FILENAME] = file
+            env.pop(config.CONFIG_ENV_CFG64, None)
+        else:
+            env.pop(config.CONFIG_ENV_FILENAME, None)
+            env[config.CONFIG_ENV_CFG64] = config.serialize()
         env[LOCKFILE_ENV] = str(Path(self.lockfile).absolute())
         env[JOB_ID_ENV] = self.id
         env[SESSION_ENV] = str(self.workspace.session or "")
@@ -1170,27 +1211,8 @@ def _input_record(src: Path, dest: str, kind: str) -> dict[str, Any]:
         "kind": kind,
         "size": src.stat().st_size if is_file else _tree_size(src) if src.is_dir() else None,
         "sha256": hashlib.sha256(src.read_bytes()).hexdigest() if is_file else None,
-        "snapshot": None,
     }
 
 
 def _tree_size(path: Path) -> int:
     return sum(p.stat().st_size for p in path.rglob("*") if p.is_file())
-
-
-def _snapshot(src: Path, target: Path, *, limit: int | None) -> bool:
-    """Copy *src* (a file or directory) to *target* unless it is larger than *limit* bytes."""
-    if src.is_file():
-        size = src.stat().st_size
-    elif src.is_dir():
-        size = _tree_size(src)
-    else:
-        return False
-    if limit is not None and size > limit:
-        return False
-    target.parent.mkdir(parents=True, exist_ok=True)
-    if src.is_dir():
-        shutil.copytree(src, target, dirs_exist_ok=True)
-    else:
-        shutil.copyfile(src, target)
-    return True

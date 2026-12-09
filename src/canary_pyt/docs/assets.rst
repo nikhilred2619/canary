@@ -126,7 +126,8 @@ The test file itself is always copied into the job directory, so the job keeps t
 version it ran; its source directory is on ``PYTHONPATH``, so the test can still import
 modules beside it.
 
-If ``--copy-all-resources`` is used:
+If ``--copy-all-resources`` is used, or the ``copy_all_resources`` setting is true
+(``copy_all_resources: true`` in a configuration file):
 
 - All source files are copied to workspace
 - Explicit ``copy`` and ``link`` directives are still processed

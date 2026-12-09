@@ -19,8 +19,7 @@ from typing import Literal
 import rich
 
 from .. import config
-from ..config.argparsing import Parser
-from ..execution import runtest
+from ..cli.argparsing import Parser
 from ..generation.generator import AbstractTestGenerator
 from ..third_party.monkeypatch import monkeypatch
 from ..util import logging
@@ -28,12 +27,11 @@ from ..util.query_data import load_query_data
 from ..util.string import pluralize
 from ..util.term import terminal_size
 from ..workspace.session import Session
+from . import reporting
 from .hookspec import hookimpl
 
 if TYPE_CHECKING:
-    from ..config.argparsing import Parser
     from ..core.job import Job
-    from ..workspace.session import Session
 
 
 logger = logging.get_logger(__name__)
@@ -152,14 +150,13 @@ def add_archive_options(parser: Parser) -> None:
         help="Archive job artifacts to a tgz archive by this name",
     )
     parser.add_argument(
-        "--snapshot-inputs",
-        metavar="MODE",
-        dest="snapshot_inputs",
-        choices=("none", "small", "all"),
-        default="none",
-        command="run",
-        help="Snapshot staged job inputs into .canary/inputs (none, small, all)",
+        "--snapshot-inputs", type=_deprecated_snapshot_inputs, command="run", help=argparse.SUPPRESS
     )
+
+
+def _deprecated_snapshot_inputs(arg: str) -> str:
+    logger.warning(f"--snapshot-inputs={arg} is deprecated and does nothing; remove it")
+    return arg
 
 
 @hookimpl(specname="canary_sessionfinish")
@@ -199,17 +196,35 @@ def _archive(session: Session, dest: Path) -> None:
                     tf.add(path, arcname=str(relpath), recursive=True)
 
 
+# ---- SESSION SUMMARY
 @hookimpl(specname="canary_sessionfinish")
 def print_session_summary(session: Session) -> None:
     try:
-        duration = -1.0
-        if session.started_on > datetime.min and session.finished_on > datetime.min:
-            duration = (session.finished_on - session.started_on).total_seconds()
-        runtest.print_session_summary(
-            session.ran or session.jobs, duration=duration, returncode=session.returncode
-        )
+        reporting.print_session_summary(session)
     except Exception:
         logger.exception("Failed to print the summary of session %s", session.name)
+
+
+# ---- DURATIONS
+@hookimpl(specname="canary_addoption")
+def add_durations_option(parser: "Parser") -> None:
+    parser.add_argument(
+        "--durations",
+        nargs="?",
+        type=int,
+        const=10,
+        metavar="N",
+        group="output",
+        command="run",
+        help="Show N slowest test durations (N<0 for all) [default: 10]",
+    )
+
+
+# tryfirst: the table comes before the session's results table.
+@hookimpl(specname="canary_sessionfinish", tryfirst=True)
+def print_slowest_durations(session: Session) -> None:
+    if N := config.getoption("durations"):
+        reporting.print_durations(list(session.ran or session.jobs), N)
 
 
 # ---- OUTPUT CAPTURING
@@ -485,13 +500,6 @@ def store_runtime(case: "Job") -> None:
         logger.debug("Failed to cache last run", exc_info=True)
 
 
-@hookimpl(specname="canary_addoption")
-def add_history_options(parser: Parser) -> None:
-    from ..history.store import HistoryMode
-
-    HistoryMode.setup_parser(parser)
-
-
 # ---- RERUN
 def rerun_case(job: "Job", attempt: int) -> None:
     try:
@@ -545,83 +553,6 @@ def canary_capabilities() -> dict[str, Any] | None:
 @hookimpl
 def canary_skills() -> dict[str, Any] | None:
     return load_query_data("canary.data", "skills.json")
-
-
-# ---------------------------------------------------------------------------
-# Built-in canary query subcommand handlers
-# ---------------------------------------------------------------------------
-# Each function handles exactly one value of args.query_subcmd and returns
-# None for any other value so pluggy can try the next implementation.
-
-
-@hookimpl(trylast=True, specname="canary_query_execute")
-def query_execute_job(args: "argparse.Namespace") -> "int | None":
-    """Handle ``canary query job``."""
-    if getattr(args, "query_subcmd", None) != "job":
-        return None
-    from ..cli.query import _exec_job
-
-    return _exec_job(args)
-
-
-@hookimpl(trylast=True, specname="canary_query_execute")
-def query_execute_session(args: "argparse.Namespace") -> "int | None":
-    """Handle ``canary query session``."""
-    if getattr(args, "query_subcmd", None) != "session":
-        return None
-    from ..cli.query import _exec_session
-
-    return _exec_session(args)
-
-
-@hookimpl(trylast=True, specname="canary_query_execute")
-def query_execute_sessions(args: "argparse.Namespace") -> "int | None":
-    """Handle ``canary query sessions``."""
-    if getattr(args, "query_subcmd", None) != "sessions":
-        return None
-    from ..cli.query import _exec_sessions
-
-    return _exec_sessions(args)
-
-
-@hookimpl(trylast=True, specname="canary_query_execute")
-def query_execute_db(args: "argparse.Namespace") -> "int | None":
-    """Handle ``canary query db``."""
-    if getattr(args, "query_subcmd", None) != "db":
-        return None
-    from ..cli.query import _exec_db
-
-    return _exec_db(args)
-
-
-@hookimpl(trylast=True, specname="canary_query_execute")
-def query_execute_jobs(args: "argparse.Namespace") -> "int | None":
-    """Handle ``canary query jobs``."""
-    if getattr(args, "query_subcmd", None) != "jobs":
-        return None
-    from ..cli.query import _exec_jobs
-
-    return _exec_jobs(args)
-
-
-@hookimpl(trylast=True, specname="canary_query_execute")
-def query_execute_failures(args: "argparse.Namespace") -> "int | None":
-    """Handle ``canary query failures``."""
-    if getattr(args, "query_subcmd", None) != "failures":
-        return None
-    from ..cli.query import _exec_failures
-
-    return _exec_failures(args)
-
-
-@hookimpl(trylast=True, specname="canary_query_execute")
-def query_execute_compare(args: "argparse.Namespace") -> "int | None":
-    """Handle ``canary query compare``."""
-    if getattr(args, "query_subcmd", None) != "compare":
-        return None
-    from ..cli.query import _exec_compare
-
-    return _exec_compare(args)
 
 
 # ---------------------------------------------------------------------------

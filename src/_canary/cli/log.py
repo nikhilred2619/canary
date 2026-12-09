@@ -16,9 +16,9 @@ from ..plugins.hookspec import hookimpl
 from .base import CanarySubcommand
 
 if TYPE_CHECKING:
-    from ..config.argparsing import Parser
     from ..core.job import Job
     from ..workspace.workspace import Workspace
+    from .argparsing import Parser
 
 
 @hookimpl
@@ -272,6 +272,7 @@ def display_file(file: Path, *, tail: int | None = None) -> None:
 
 def page_text(text: str) -> None:
     """Page *text* through a pager when appropriate, otherwise write directly."""
+    from .. import config
     from ..util.pager import page
 
-    page(text)
+    page(text, no_pager=config.get("no_pager"))

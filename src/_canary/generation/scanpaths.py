@@ -222,9 +222,9 @@ def read_testpaths_file(file: str) -> dict[str, list[str]]:
             the schema (see ``canary help --pathfile``), or names a root or path
             that does not exist.
     """
-    from schema import SchemaError
-
-    from ..config.schemas import testpaths_schema
+    from ..config.schemas import TESTPATHS
+    from ..util.schema import SchemaError
+    from ..util.schema import validate
 
     try:
         with open(file, "r") as fh:
@@ -247,7 +247,7 @@ def read_testpaths_file(file: str) -> dict[str, list[str]]:
         raise TestPathsFileError(f"{file}: invalid YAML: {e}") from e
 
     try:
-        testpaths_schema.validate(data)
+        validate(data, TESTPATHS)
     except SchemaError as e:
         raise TestPathsFileError(
             f"{file}: does not match the testpaths schema ({e}); see 'canary help --pathfile'"

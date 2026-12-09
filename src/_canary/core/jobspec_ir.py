@@ -303,17 +303,17 @@ class JobSpecIR:
         Returns:
             A fully resolved, immutable :class:`~_canary.core.jobspec.JobSpec`.
         """
-        deps: list[SpecDependency] = []
+        deps: dict[str, SpecDependency] = {}
         for dp_index, ids in resolved:
             dp = self.dependencies[dp_index]
             for dep_id in ids:
-                deps.append(SpecDependency(spec=lookup[dep_id], when=dp.when))
+                deps.setdefault(dep_id, SpecDependency(spec=lookup[dep_id], when=dp.when))
 
         return JobSpec(
             file_root=self.file_root,
             file_path=self.file_path,
             family=self.family,
-            dependencies=deps,
+            dependencies=list(deps.values()),
             keywords=self.keywords,
             parameters=self.parameters,
             meta_parameters=self.meta_parameters,

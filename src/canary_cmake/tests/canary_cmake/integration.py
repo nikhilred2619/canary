@@ -153,10 +153,7 @@ def test_cmake_integration_build_config(tmpdir):
                 return
             make = ex.Executable("make")
             make()
-            p = subprocess.Popen(
-                [sys.executable, "-m", "canary", "-d", "config", "show"], stdout=subprocess.PIPE
+            p = subprocess.run(
+                [sys.executable, "-m", "canary", "-d", "config", "show"], capture_output=True
             )
-            p.wait()
-            #            out = p.communicate()[0].decode("utf-8")
-            #            print(out)
-            assert p.returncode == 0
+            assert p.returncode == 0, p.stderr.decode(errors="replace")

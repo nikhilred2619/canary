@@ -12,9 +12,9 @@ import webbrowser
 from importlib import resources
 from pathlib import Path
 
-from ..config.argparsing import Parser
 from ..plugins.hookspec import hookimpl
 from ..util import logging
+from .argparsing import Parser
 from .base import CanarySubcommand
 
 logger = logging.get_logger(__name__)

@@ -80,7 +80,7 @@ def test_batch_watchdog_covers_queue_wait_and_backstop(tmp_path):
     batch = make_batch(tmp_path, [FakeJob(id="j1")])
     batch.add_submit_option("--time=10:00")
     with config.override():
-        config.options.timeout = {"queue": 3600.0}
+        config.set("timeout:queue", 3600.0)
         # queue timeout (1 h) + 2x the pinned 10 min wall
         budget = batch.watchdog_timeout()
         assert budget == 3600.0 + 2 * 600.0

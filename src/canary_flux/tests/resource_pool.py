@@ -49,16 +49,11 @@ class FakeBackend:
         raise ValueError(rtype)
 
 
-def test_resource_pool_fill_inactive_returns_none():
-    config = FakeConfig({"flux_direct_run": False})
-
-    assert canary_flux.canary_resource_pool_fill(cast(Any, config)) is None
-
-
-def test_resource_pool_fill_ignored_for_flux_exec():
-    config = FakeConfig({"flux_direct_run": True, "flux_exec": True})
-
-    assert canary_flux.canary_resource_pool_fill(cast(Any, config)) is None
+def test_resource_pool_fill_is_only_on_the_run_conductor():
+    # Only `canary flux run` registers the conductor; `canary flux exec` and other
+    # commands build their pool as usual.
+    assert not hasattr(canary_flux, "canary_resource_pool_fill")
+    assert not hasattr(canary_flux, "canary_runtests")
 
 
 def test_resource_pool_fill_uses_fake_hpc_connect(monkeypatch):
@@ -68,9 +63,9 @@ def test_resource_pool_fill_uses_fake_hpc_connect(monkeypatch):
 
     monkeypatch.setitem(__import__("sys").modules, "hpc_connect", fake_hpc_connect)
 
-    config = FakeConfig({"flux_direct_run": True, "flux_exec": False, "flux_backend": "flux"})
+    config = FakeConfig({})
 
-    pool = canary_flux.canary_resource_pool_fill(cast(Any, config))
+    pool = canary_flux.FluxConductor().canary_resource_pool_fill(cast(Any, config))
 
     assert pool is not None
     assert pool["allow_multinode"] is True

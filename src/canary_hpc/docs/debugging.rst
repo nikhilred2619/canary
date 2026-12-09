@@ -100,13 +100,13 @@ Resource Allocation Issues
 .. code-block:: console
 
    # Check HPC resource pool
-   canary --hpc-backend=slurm config show resource-pool
+   canary hpc info --backend=slurm
 
    # Test with minimal resources
    canary hpc run --backend=slurm -p "cpus=1" ./basic
 
    # Verify the current resource pool
-   canary --hpc-backend=slurm config show resource-pool
+   canary hpc info --backend=slurm
 
 Timeout Issues
 ~~~~~~~~~~~~~~~~
@@ -129,10 +129,10 @@ Timeout Issues
 .. code-block:: console
 
    # Test with shorter timeouts
-   canary hpc run --backend=slurm --timeout queue=5m,run=10m ./basic
+   canary hpc run --backend=slurm --timeout queue=5m --timeout session=10m ./basic
 
    # Monitor timeout behavior
-   canary -v hpc run --backend=slurm --timeout queue=30m,run=2h ./basic
+   canary -v hpc run --backend=slurm --timeout queue=30m --timeout session=2h ./basic
 
 Status and Failure Issues
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -231,7 +231,7 @@ Backend Testing
    python3 -c "import hpc_connect; print(hpc_connect.get_backend('slurm'))"
 
    # Verify backend resources
-   canary --hpc-backend=slurm config show resource-pool
+   canary hpc info --backend=slurm
 
 Debugging Workflow
 ------------------
@@ -296,7 +296,7 @@ PBS Debugging
    canary -v hpc run --backend=pbs ./basic
 
    # Review PBS configuration
-   canary --hpc-backend=pbs config show resource-pool
+   canary hpc info --backend=pbs
 
 Shell Debugging
 ~~~~~~~~~~~~~~~~~~

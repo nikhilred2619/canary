@@ -178,7 +178,7 @@ Check the dependency's status and log:
 
 .. code-block:: console
 
-   $ canary status dependency.pyt
+   $ canary status DEPENDENCY_JOB_ID
    $ canary log DEPENDENCY_JOB_ID
 
 Rerun the dependency once fixed:
@@ -216,9 +216,8 @@ Increase the timeout in configuration:
 .. code-block:: yaml
 
    canary:
-     run:
-       timeout:
-         long: 1800.0
+     timeout:
+       long: 1800.0
 
 Or override on a single run:
 

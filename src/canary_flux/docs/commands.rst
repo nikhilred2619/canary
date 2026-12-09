@@ -37,6 +37,8 @@ Common options:
 - ``--submit-arg ARG`` passes arguments to inner Flux job submission.
 - ``--workers N`` limits how many jobs are submitted concurrently.
 - ``--timeout TYPE=T`` configures queue and allocation timeouts.
+- ``--exec-prefix PATH`` runs each job below ``PATH`` on the node that runs it and
+  copies its results back to the session directory.
 
 Examples:
 
@@ -46,7 +48,7 @@ Examples:
    canary flux run --nodes 4 ./tests
    canary flux run --alloc-arg="--time-limit=60" ./tests
    canary flux run --submit-arg="--queue=debug" ./tests
-   canary flux run --timeout queue=30m,allocation=2h ./tests
+   canary flux run --timeout queue=30m --timeout allocation=2h ./tests
    canary flux run --workers 8 ./tests
 
 canary flux exec

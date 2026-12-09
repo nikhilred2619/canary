@@ -56,7 +56,9 @@ name, the user is the file's owner, and every time is the server's clock.
 
 A file whose name is not ``<id>.json`` with a valid id, or whose id is already taken, is
 moved to ``rejected/<name>``, with the reason in ``rejected/<name>.reason``; it gets no
-``requests/<id>/``.  Every other request ends with exactly one ``requests/<id>/result.json``.
+``requests/<id>/``.  So is a file the server fails to accept because of an error of its
+own, with a reason starting ``500``.  Every other request ends with exactly one
+``requests/<id>/result.json``.
 
 Following a request
 -------------------
@@ -74,8 +76,9 @@ Cancelling
 ----------
 
 Create ``requests/<id>/cancel``.  A queued request never starts; a running work request is
-interrupted (SIGINT, then SIGTERM, then SIGKILL, 10 s apart); a running read is stopped.
-Either way the result is ``cancelled``.
+interrupted: its processes are sent SIGINT, then SIGTERM, then SIGKILL, 10 s apart, until
+all of them have exited, while the server goes on serving other requests.  A running read
+is stopped.  Either way the result is ``cancelled``.
 
 The result document
 -------------------

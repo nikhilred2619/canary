@@ -34,6 +34,8 @@ def normalize_plugin_spec(raw: str, *, base: str | os.PathLike[str] | None = Non
       - dotted module names become ``{"name": raw}``
       - ``/x/y/mod.py`` becomes ``{"name": "mod", "path": "/x/y"}``
       - ``/x/y/pkg`` becomes ``{"name": "pkg", "path": "/x/y"}``
+      - ``no:NAME`` (block a plugin) becomes ``{"name": "no:NAME"}``, ``no:/x/y/mod.py``
+        ``{"name": "no:mod"}``
     """
 
     if not isinstance(raw, str):
@@ -42,6 +44,12 @@ def normalize_plugin_spec(raw: str, *, base: str | os.PathLike[str] | None = Non
     candidate = raw.strip()
     if not candidate:
         raise ValueError("plugin spec must not be empty")
+    if candidate.startswith("no:"):
+        # Blocks the plugin: never a path to resolve, and the name is what it registers as.
+        blocked = candidate[3:].strip()
+        if not blocked:
+            raise ValueError("plugin spec 'no:' must name the plugin to block")
+        return {"name": f"no:{_plugin_name(blocked)}"}
 
     resolved = (
         os.path.abspath(os.path.join(str(base), candidate))
@@ -63,6 +71,15 @@ def normalize_plugin_spec(raw: str, *, base: str | os.PathLike[str] | None = Non
         return {"name": os.path.basename(resolved), "path": os.path.dirname(resolved)}
 
     return {"name": candidate}
+
+
+def _plugin_name(raw: str) -> str:
+    """The name a plugin spelled *raw* (a module, a ``.py`` file or a package) registers as."""
+    if raw.endswith(".py"):
+        return Path(raw).stem
+    if "/" in raw or os.sep in raw:
+        return Path(raw).name
+    return raw
 
 
 def normalize_plugin_specs(

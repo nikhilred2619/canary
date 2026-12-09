@@ -5,14 +5,24 @@
 """Implements the ``canary run`` subcommand for discovering and executing test suites."""
 
 import argparse
+import re
+import typing
 from typing import TYPE_CHECKING
+from typing import Any
 
 from ..plugins.hookspec import hookimpl
 from ..util.rich import bold
+from ..util.time import time_in_seconds
+from ..workspace.view import ViewMode
+from ..workspace.view import ViewOnly
+from ..workspace.view import ViewWhen
 from .base import CanarySubcommand
+from .collect import add_collect_arguments
+from .select import GROUP as SELECTION
+from .select import add_selection_arguments
 
 if TYPE_CHECKING:
-    from ..config.argparsing import Parser
+    from .argparsing import Parser
 
 
 @hookimpl
@@ -34,11 +44,8 @@ class Run(CanarySubcommand):
     epilog = "See canary help --pathspec for help on the path specification"
 
     def setup_parser(self, parser: "Parser") -> None:
-        from .. import app
-        from ..app.options import add_arguments
-
         parser.set_defaults(banner_default=True)
-        add_arguments(parser, app.RunOptions)
+        add_run_arguments(parser)
         parser.add_argument(
             "pathspec",
             action=PathspecAndScriptArgs,
@@ -50,9 +57,137 @@ class Run(CanarySubcommand):
 
     def execute(self, args: "argparse.Namespace") -> int:
         from .. import app
-        from ..app.options import from_namespace
+        from .options import from_namespace
 
         return app.run(from_namespace(app.RunOptions, args))
+
+
+RESOURCES = "resource control"
+
+
+def add_run_arguments(parser: "Parser") -> None:
+    """Add the arguments of :class:`~_canary.app.run.RunOptions`' fields but ``pathspec``
+    and ``script_args``, which :class:`Run` adds as one positional."""
+    from ..app.options import description
+    from ..app.run import RunOptions
+    from ..app.run import StrategyType
+    from ..workspace.view import ViewSettings
+    from .options import Merge
+    from .options import argument_type
+
+    add_collect_arguments(parser)
+    add_selection_arguments(parser)
+    parser.get_group(SELECTION).add_argument(
+        "--tag", dest="tag", help=description(RunOptions, "tag")
+    )
+    parser.add_argument(
+        "--only",
+        dest="only",
+        choices=typing.get_args(StrategyType),
+        help=description(RunOptions, "only"),
+    )
+    parser.add_argument(
+        "--fail-fast",
+        dest="fail_fast",
+        action="store_true",
+        default=False,
+        help=description(RunOptions, "fail_fast"),
+    )
+    parser.add_argument(
+        "--empty-ok",
+        dest="empty_ok",
+        action="store_true",
+        default=False,
+        help=description(RunOptions, "empty_ok"),
+    )
+    parser.add_argument(
+        "--copy-all-resources",
+        dest="copy_all_resources",
+        action="store_true",
+        default=False,
+        help=description(RunOptions, "copy_all_resources"),
+    )
+    parser.add_argument(
+        "--view",
+        dest="view",
+        action=Merge,
+        start=ViewSettings,
+        type=argument_type(parse_view),
+        metavar="key=value",
+        help=description(RunOptions, "view"),
+    )
+    resources = parser.get_group(RESOURCES)
+    resources.add_argument(
+        "--workers", dest="workers", type=int, metavar="N", help=description(RunOptions, "workers")
+    )
+    resources.add_argument(
+        "--timeout",
+        dest="timeout",
+        action=Merge,
+        start=dict,
+        type=argument_type(parse_timeout),
+        metavar="type=T",
+        help=description(RunOptions, "timeout"),
+    )
+    parser.add_argument(
+        "-s",
+        "--style",
+        dest="console_style",
+        action=Merge,
+        start=dict,
+        type=argument_type(parse_style),
+        metavar="key=value",
+        help=description(RunOptions, "console_style"),
+    )
+    parser.add_argument(
+        "-w", dest="wipe", action="store_true", default=False, help=description(RunOptions, "wipe")
+    )
+
+
+def parse_timeout(value: str) -> dict[str, float]:
+    """``type=T`` (``T`` a duration such as ``40s`` or ``1h20m``) as ``{type: seconds}``."""
+    if match := re.search(r"^(\*|[\w-]+)[:=](.*)$", value):
+        key = match.group(1).lower().replace("-", "_")
+        return {"all" if key == "*" else key: time_in_seconds(match.group(2))}
+    raise ValueError(f"Incorrect timeout spec: {value}, expected 'type=value'")
+
+
+def _choices(value: str, choices: dict[str, tuple[str, ...] | None]) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for item in value.split(","):
+        if not item.strip():
+            continue
+        key, sep, arg = item.partition("=")
+        if not sep or not arg:
+            raise ValueError(f"expected key=value, got {item!r}")
+        if key not in choices:
+            raise ValueError(f"unknown key {key!r}; choose from {', '.join(choices)}")
+        allowed = choices[key]
+        if allowed is not None and arg not in allowed:
+            raise ValueError(f"unknown {key} {arg!r}; choose from {', '.join(allowed)}")
+        out[key] = arg
+    return out
+
+
+def parse_view(value: str) -> dict[str, str]:
+    """``key=value,...`` settings of the results view (see :class:`~_canary.workspace.view.ViewSettings`)."""
+    return _choices(
+        value,
+        {
+            "mode": typing.get_args(ViewMode),
+            "only": typing.get_args(ViewOnly),
+            "when": typing.get_args(ViewWhen),
+            "name": None,
+        },
+    )
+
+
+def parse_style(value: str) -> dict[str, Any]:
+    """``key=value`` console style: ``live={yes,no}``, ``name={short,long}``."""
+    style: dict[str, Any] = _choices(value, {"live": ("yes", "no"), "name": ("short", "long")})
+    if "live" in style:
+        style["live"] = style["live"] == "yes"
+    return style
 
 
 class PathspecAndScriptArgs(argparse.Action):

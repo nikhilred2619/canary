@@ -9,7 +9,7 @@ from ..plugins.hookspec import hookimpl
 from .base import CanarySubcommand
 
 if TYPE_CHECKING:
-    from ..config.argparsing import Parser
+    from .argparsing import Parser
 
 
 @hookimpl
@@ -24,9 +24,15 @@ class Rebaseline(CanarySubcommand):
 
     def setup_parser(self, parser: "Parser") -> None:
         from .. import app
-        from ..app.options import add_arguments
+        from ..app.options import description
 
-        add_arguments(parser, app.RebaselineOptions)
+        parser.add_argument(
+            "-k",
+            dest="keywords",
+            action="append",
+            metavar="expression",
+            help=description(app.RebaselineOptions, "keywords"),
+        )
         parser.add_argument(
             "targets",
             nargs="*",
@@ -40,7 +46,7 @@ class Rebaseline(CanarySubcommand):
 
     def execute(self, args: argparse.Namespace) -> int:
         from .. import app
-        from ..app.options import from_namespace
+        from .options import from_namespace
 
         app.rebaseline(from_namespace(app.RebaselineOptions, args))
         return 0

@@ -346,12 +346,10 @@ def test_pager_paging_disabled_flag(monkeypatch):
     from _canary.util import pager
 
     monkeypatch.delenv("CANARY_NO_PAGER", raising=False)
-    with canary.config.override() as cfg:
-        cfg.options = argparse.Namespace(no_pager=True)
-        assert pager.paging_disabled() is True
-        cfg.options = argparse.Namespace(no_pager=False)
-        # config key is False by default
-        assert pager.paging_disabled() is False
+    assert pager.paging_disabled(no_pager=True) is True
+    assert pager.paging_disabled(no_pager=False) is False
+    monkeypatch.setenv("CANARY_NO_PAGER", "0")  # the environment wins
+    assert pager.paging_disabled(no_pager=True) is False
 
 
 def test_pager_should_page_not_a_tty(monkeypatch):
@@ -373,7 +371,7 @@ def test_pager_page_writes_when_not_paging(monkeypatch, capsys):
 
 
 def test_global_no_pager_flag_parses():
-    from _canary.config.argparsing import make_argument_parser
+    from _canary.cli.argparsing import make_argument_parser
 
     ap = make_argument_parser()
     assert ap.parse_args(["--no-pager"]).no_pager is True
@@ -417,6 +415,42 @@ def test_status_failed_flag(setup, capsys):
     """--failed flag restricts to failures-only rows."""
     with working_dir(setup.results_path), canary.config.override():
         assert run_status(show_failed_only=True) == 0
+
+
+@pytest.fixture(scope="module")
+def pass_and_fail(tmp_path_factory):
+    """A workspace with one passing and one failing job."""
+    d = tmp_path_factory.mktemp("canary-status")
+    (d / "good.pyt").write_text('import sys\nif __name__ == "__main__":\n    sys.exit(0)\n')
+    (d / "bad.pyt").write_text('import sys\nif __name__ == "__main__":\n    sys.exit(1)\n')
+    with working_dir(d):
+        CanaryCommand("run")("-w", ".", check=False)
+    return d
+
+
+@pytest.mark.parametrize(
+    "args,names",
+    [
+        ([], ["bad", "good"]),
+        (["-a"], ["bad", "good"]),
+        (["--failed"], ["bad"]),
+        (["-r", "f"], ["bad"]),
+        (["-r", "p"], ["good"]),
+    ],
+    ids=["small-run", "all", "failed", "r-f", "r-p"],
+)
+def test_status_json_lists_the_jobs_the_table_would(pass_and_fail, args, names):
+    with working_dir(pass_and_fail):
+        cp = CanaryCommand("status")("--json", *args, capture_output=True, text=True)
+    assert sorted(job["name"] for job in json.loads(cp.stdout)) == names
+
+
+def test_status_of_a_job_name_shows_its_history_and_of_an_unknown_one_fails(pass_and_fail):
+    with working_dir(pass_and_fail):
+        cp = CanaryCommand("status")("good", capture_output=True, text=True)
+        assert "good" in cp.stdout and "bad" not in cp.stdout
+        for unknown in ("nosuch", "%"):
+            assert CanaryCommand("status")(unknown, capture_output=True).returncode != 0
 
 
 def test_status_build_summary_all_pass():
@@ -624,7 +658,8 @@ if __name__ == '__main__':
     assert row["measurements"].data["replayed"] == 42
 
 
-def test_runhook_finish_replays_latest_session_by_default_tag(tmp_path):
+def test_runhook_finish_replays_latest_session_for_the_all_tag(tmp_path):
+    from _canary.app.pathspec import ALL_TAG
     from _canary.app.pathspec import TagRequest
     from _canary.app.runhook import RunHookOptions
     from _canary.app.runhook import _resolve_hook_jobs
@@ -644,9 +679,7 @@ if __name__ == '__main__':
         specs = Engine(workspace).collect({str(tmp_path): []})
         Engine(workspace).run(specs, only="all")
 
-        jobs = _resolve_hook_jobs(
-            workspace, TagRequest(value=config_mod.get("run:default_tag")), RunHookOptions()
-        )
+        jobs = _resolve_hook_jobs(workspace, TagRequest(value=ALL_TAG), RunHookOptions())
 
     assert [job.name for job in jobs] == ["case"]
 
@@ -759,6 +792,20 @@ def test_tree():
 # -------------------------------------------------------------------------
 # Query command: job/session lock queries only
 # -------------------------------------------------------------------------
+
+
+def test_query_runs_the_builtin_subcommands_last(monkeypatch):
+    """The built-in canary_query_execute handles only its own subcommands, so an extension's
+    (canary_hpc's ``batches``) reaches its plugin."""
+    from _canary.cli import query
+
+    monkeypatch.setattr(query, "_exec_jobs", lambda args: 17)
+    assert query.canary_query_execute(argparse.Namespace(query_subcmd="jobs")) == 17
+    assert query.canary_query_execute(argparse.Namespace(query_subcmd="batches")) is None
+    assert query.canary_query_execute(argparse.Namespace(query_subcmd=None)) is None
+    impls = config_mod.pluginmanager.hook.canary_query_execute.get_hookimpls()
+    builtin = [impl for impl in impls if impl.function is query.canary_query_execute]
+    assert [impl.trylast for impl in builtin] == [True]
 
 
 def test_query_job_whole_lock_file(setup, capsys):
@@ -2165,6 +2212,29 @@ def test_parse_where_none_value_inequality_returns_true():
 
     pred = _parse_where("timings.queue_wait!=3600")
     assert pred({"timings": {"queue_wait": None}}) is True
+
+
+@pytest.mark.parametrize(
+    "expr,matches",
+    [
+        ("m.iters>2.5", ["ten", "three"]),
+        ("m.iters<2.5", []),
+        ("m.iters==10.0", ["ten"]),
+        ("m.big>1e2", ["ten", "three"]),
+        ("m.ok==false", ["ten"]),
+        ("m.ok==TRUE", ["three"]),
+        ("m.ok!=false", ["three"]),
+    ],
+)
+def test_parse_where_compares_numbers_as_numbers_and_bools_as_bools(expr, matches):
+    from _canary.app.query_helpers import parse_where as _parse_where
+
+    jobs = {
+        "ten": {"m": {"iters": 10, "ok": False, "big": 1000}},
+        "three": {"m": {"iters": 3, "ok": True, "big": 1000.0}},
+    }
+    pred = _parse_where(expr)
+    assert [name for name, job in jobs.items() if pred(job)] == matches
 
 
 def test_parse_where_invalid_expression_raises():

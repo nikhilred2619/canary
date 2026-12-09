@@ -15,7 +15,7 @@ Canary maps CTest ``RESOURCE_GROUPS`` to its resource pool system:
    add_test(my_test "my_program")
    set_tests_properties(my_test PROPERTIES RESOURCE_GROUPS "2,gpus:1")
 
-This creates a resource requirement for 2 CPUs and 1 GPU.
+This creates two resource groups, each needing one slot of a GPU.
 
 Resource Group Format
 ~~~~~~~~~~~~~~~~~~~~~
@@ -24,13 +24,14 @@ CTest resource groups use the format:
 
 .. code-block:: console
 
-   RESOURCE_GROUPS "<cpus>,<type>:<slots>[;<type>:<slots>...]"
+   RESOURCE_GROUPS "[<count>,]<type>:<slots>[,<type>:<slots>...][;<group>...]"
 
-Examples:
+Groups are separated by ``;``.  An optional leading ``<count>`` repeats a group that many
+times.  Examples:
 
-- ``"2,gpus:1"`` - 2 CPUs + 1 GPU
-- ``"gpus:1,gpus:1"`` - 2 GPUs (different instances)
-- ``"4"`` - 4 CPUs only
+- ``"2,gpus:1"`` - two groups, each with 1 slot of a GPU
+- ``"gpus:1,gpus:1"`` - one group with 1 slot on each of 2 different GPUs
+- ``"gpus:2;gpus:1"`` - two groups: 2 slots of a GPU, and 1 slot of a GPU
 
 Resource Group Variables
 ------------------------
@@ -52,15 +53,37 @@ Example
 
 For ``RESOURCE_GROUPS "2,gpus:1"``:
 
-- ``CTEST_RESOURCE_GROUP_COUNT="1"``
-- ``CTEST_RESOURCE_GROUP_0="gpus"``
-- ``CTEST_RESOURCE_GROUP_0_GPUS="id:<gpu_id>,slots:<slots>"``
+- ``CTEST_RESOURCE_GROUP_COUNT="2"``
+- ``CTEST_RESOURCE_GROUP_0="gpus"`` and ``CTEST_RESOURCE_GROUP_1="gpus"``
+- ``CTEST_RESOURCE_GROUP_0_GPUS="id:<gpu_id>,slots:1"`` and likewise for group 1
+
+``slots`` is the number of slots allocated to that group, as in CTest.
 
 See the example in ``examples/ctest/resource_group_test_1.py``:
 
 .. literalinclude:: examples/resource_group_test_1.py
    :language: python
    :caption: Resource Group Test Example
+
+Resource Specification File
+---------------------------
+
+``--ctest-resource-spec-file FILE`` fills canary's resource pool from a `CTest resource
+specification file
+<https://cmake.org/cmake/help/latest/manual/ctest.1.html#resource-specification-file>`_:
+
+.. code-block:: json
+
+   {
+     "version": {"major": 1, "minor": 0},
+     "local": [
+       {"gpus": [{"id": "0", "slots": 4}, {"id": "1", "slots": 4}]}
+     ]
+   }
+
+``slots`` defaults to 1.  If the file lists no ``cpus``, canary adds the machine's CPUs.
+Files written for earlier canary versions, with ``local`` as a single
+``{"<type>": [...]}`` object and no ``version``, are still read.
 
 Resource Allocation
 -------------------

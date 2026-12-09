@@ -43,19 +43,32 @@ Building the pool
 lazily, on first use, with ``make_resource_pool``:
 
 #. ``canary_resource_pool_fill`` is a ``firstresult`` hook that returns the
-   pool data. ``--resource-pool-file`` runs first (``tryfirst``). Then come
-   plugins that know the machine, such as an HPC allocation or Flux. The local
-   probe (``fill_default_node_local_pool``, ``trylast``) runs last and gives one
-   node with the machine's CPUs.
-#. The data is validated against ``resource_pool_schema``.
-#. ``canary_resource_pool_update`` lets plugins add to or change the pool
-   (``canary_amd`` and ``canary_nvidia`` add GPUs). The built-in
-   ``finalize_resource_pool`` runs last (``trylast``) and applies the ``-r
-   TYPE=N`` modifiers.
+   pool data. The built-in ``fill_requested_pool`` (``tryfirst``) returns the
+   pool ``-r``/``--resource-pool`` and ``--enable-hyperthreads`` request (one
+   local node, ``-r nodes=N`` of them, or ``-r file=PATH``), else the pool the
+   ``resource_pool`` configuration section defines. Plugins that know the
+   machine, such as an HPC backend, come next; a plugin whose pool must be its
+   own (``canary hpc run``) is not ``tryfirst``, and refuses a pool without its
+   mark in ``additional_properties``. The local probe
+   (``fill_default_node_local_pool``, ``trylast``) runs last and gives one node
+   with the machine's physical cores.
+#. The data is validated against ``resource_pool_schema``. A node whose ``id``
+   is a list of ids stands for one identical node per id.
+#. ``canary_resource_pool_update`` lets plugins add to or change the pool.
+   ``canary_amd`` and ``canary_nvidia`` add the GPUs they discover to a
+   single-node pool without GPUs. ``--oversubscribe``
+   (``_canary.resource_pool.hooks``, ``trylast``) multiplies slots,
+   those of instances other plugins added included.
 
-Child processes do not probe again. The manager's state travels in the
-configuration snapshot (``snapshot`` and ``load_snapshot``), so every process
-of a run sees the same pool.
+``-r``, ``--enable-hyperthreads`` and ``--oversubscribe`` are options that only
+their plugins read; they are not configuration. ``ResourcePool.getstate`` saves
+each run of identical consecutive nodes as one entry listing their ids.
+
+Child processes do not probe again. Workers get the manager's state in their
+configuration snapshot (``snapshot`` and ``load_snapshot``). The session's
+``config.json`` holds the built pool as its ``resource_pool``, so a process that
+loads it (a job's nested ``canary``, a batch) builds the same pool from the
+configuration; a batch's layer narrows it to the batch's nodes.
 
 Requests and placement
 ~~~~~~~~~~~~~~~~~~~~~~

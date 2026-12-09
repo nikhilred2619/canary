@@ -209,6 +209,79 @@ def test_dependency_cycle_reports_names_not_raw_ids(tmpdir):
             generate.resolve([a, b])
 
 
+@pytest.fixture(params=["parallel", "serial"])
+def resolution(request, monkeypatch):
+    if request.param == "serial":
+        monkeypatch.setenv("CANARY_SERIAL_SPEC_RESOLUTION", "1")
+    else:
+        monkeypatch.delenv("CANARY_SERIAL_SPEC_RESOLUTION", raising=False)
+
+
+def _base_and_down(*selectors: "ir.DependencySelector") -> list["ir.JobSpecIR"]:
+    Path("base.pyt").touch()
+    Path("down.pyt").touch()
+    return [
+        ir.JobSpecIR(file_root=Path("."), file_path=Path("base.pyt"), family="base"),
+        ir.JobSpecIR(
+            file_root=Path("."),
+            file_path=Path("down.pyt"),
+            family="down",
+            dependencies=list(selectors),
+        ),
+    ]
+
+
+@pytest.mark.parametrize(
+    "selectors,when",
+    [
+        ((("base*", "on_success"), ("base", "on_success")), "on_success"),
+        ((("base", "on_success"), ("base", "on_success")), "on_success"),
+        ((("base*", "*"), ("base", "always")), "*"),
+    ],
+    ids=["glob-and-name", "repeated", "star-and-always"],
+)
+def test_selectors_matching_the_same_upstream_give_one_dependency(
+    tmpdir, resolution, selectors, when
+):
+    with working_dir(tmpdir.strpath, create=True):
+        drafts = _base_and_down(*(ir.DependencySelector(pattern=p, when=w) for p, w in selectors))
+        base, down = generate.resolve(drafts)
+    assert _dep_ids(down) == [base.id]
+    assert [d.when for d in down.dependencies] == [when]
+
+
+def test_selectors_that_disagree_on_when_are_an_error(tmpdir, resolution):
+    from _canary.core.resolve_dependency import UnresolvedDependenciesErrors
+
+    with working_dir(tmpdir.strpath, create=True):
+        drafts = _base_and_down(
+            ir.DependencySelector(pattern="base*"),
+            ir.DependencySelector(pattern="base", when="always"),
+        )
+        with pytest.raises(UnresolvedDependenciesErrors) as info:
+            generate.resolve(drafts)
+    assert info.value.errors == [
+        "down: 'base*' (when=on_success) and 'base' (when=always) in down.pyt both match "
+        "base; make them agree, or keep the upstream out of one of them"
+    ]
+
+
+def test_a_glob_and_a_name_for_the_same_upstream_run(tmp_path):
+    from _canary.testing import CanaryCommand
+
+    (tmp_path / "base.pyt").write_text(
+        "import canary_pyt\ncanary_pyt.directives.parameterize('n', [1, 2])\n"
+    )
+    (tmp_path / "down.pyt").write_text(
+        "import canary_pyt\n"
+        "canary_pyt.directives.depends_on('base.n=*')\n"
+        "canary_pyt.directives.depends_on('base.n=1')\n"
+    )
+    with working_dir(str(tmp_path)):
+        cp = CanaryCommand("run")("-w", ".", check=False)
+    assert cp.returncode == 0, cp.stderr
+
+
 def test_generate_specs(tmpdir):
     with working_dir(tmpdir.strpath, create=True):
         root = Path(".")

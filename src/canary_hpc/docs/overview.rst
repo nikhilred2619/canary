@@ -74,8 +74,8 @@ Resource Behavior
 In HPC mode, resource behavior differs from a normal local run in a few
 important ways:
 
-- Resource pool override flags such as ``-r``, ``--resource-pool-file``, and
-  ``--oversubscribe`` are rejected.
+- A pool from ``-r``, ``--resource-pool-file`` or the configuration is
+  rejected; ``--oversubscribe`` multiplies the backend pool's slots.
 - The backend defines the available resources.
 - Batch-local execution uses the allocation granted by the scheduler, not the
   host machine's local resources.

@@ -1,0 +1,123 @@
+# Copyright NTESS. See COPYRIGHT file for details.
+#
+# SPDX-License-Identifier: MIT
+
+"""``--exec-prefix`` with ``canary flux run``: set aside in the parent, put back in each job.
+
+Flux is faked: the allocation is a no-op and the backend runs each submitted
+``canary flux exec`` command line in a subprocess, with the job's environment.
+"""
+
+import contextlib
+import json
+import os
+import shlex
+import subprocess
+import sys
+import types
+from pathlib import Path
+
+import hpc_connect
+import pytest
+
+from _canary.testing import CanaryCommand
+from _canary.util.filesystem import working_dir
+
+BODY = """\
+import os
+import sys
+
+def test():
+    with open("out.txt", "w") as fh:
+        fh.write(os.getcwd())
+    return 0
+
+if __name__ == "__main__":
+    sys.exit(test())
+"""
+
+
+class FakeFuture:
+    def __init__(self, returncode: int) -> None:
+        self.returncode = returncode
+
+    def done(self) -> bool:
+        return True
+
+    def result(self) -> int:
+        return self.returncode
+
+    def proc_info(self, timeout: float = 0) -> dict:
+        return {}
+
+    def cancel(self) -> bool:
+        return False
+
+
+class FakeSubmitter:
+    def submit(self, spec, exclusive=False):
+        env = dict(os.environ)
+        env.update({k: v for k, v in spec.env.items() if v is not None})
+        with open(spec.output, "w") as out:
+            cp = subprocess.run(
+                shlex.split(spec.commands[0]), env=env, cwd=spec.workspace, stdout=out, stderr=out
+            )
+        return FakeFuture(cp.returncode)
+
+
+class FakeBackend:
+    name = "flux"
+    node_count = 1
+
+    def resource_types(self):
+        return ["cpus"]
+
+    def count_per_node(self, rtype):
+        return 4 if rtype in ("cpu", "cpus") else 0
+
+    def submission_manager(self):
+        return FakeSubmitter()
+
+
+class FakeAllocation:
+    def __init__(self, nodes: int) -> None:
+        self.nodes = nodes
+
+    @contextlib.contextmanager
+    def open(self, args, timeout=None):
+        yield types.SimpleNamespace(jobid="f1", uri="local://fake")
+
+
+@pytest.mark.parametrize("source", ["option", "environment"])
+def test_flux_run_forwards_exec_prefix(source, tmp_path, monkeypatch):
+    monkeypatch.setattr(hpc_connect, "get_backend", lambda name, **kwargs: FakeBackend())
+    allocation = types.ModuleType("hpcc_flux.allocation")
+    setattr(allocation, "FluxAllocation", FakeAllocation)
+    monkeypatch.setitem(sys.modules, "hpcc_flux", types.ModuleType("hpcc_flux"))
+    monkeypatch.setitem(sys.modules, "hpcc_flux.allocation", allocation)
+    monkeypatch.setenv("FAST_ROOT", str(tmp_path))
+    prefix = tmp_path / "fast"
+    src = tmp_path / "src"
+    with working_dir(str(src), create=True):
+        for i in range(2):
+            Path(f"test_{i}.pyt").write_text(BODY)
+        flux = CanaryCommand("flux", in_process=True)
+        # Quoted env var: expanded where the job runs, not in the parent.
+        if source == "option":
+            cp = flux("run", "-w", "--exec-prefix=$FAST_ROOT/fast", ".")
+        else:
+            env = {**os.environ, "CANARY_EXEC_PREFIX": "$FAST_ROOT/fast"}
+            cp = flux("run", "-w", ".", env=env)
+        assert cp.returncode == 0, cp.stdout
+
+        session = sorted(Path(".canary/sessions").iterdir())[-1]
+        data = json.loads((session / "config.json").read_text())["data"]
+        assert data["flux"]["exec_prefix"] == "$FAST_ROOT/fast"
+        assert "exec_prefix" not in data  # the parent does not redirect
+        for i in range(2):
+            job_dir = session / f"test_{i}"
+            ran_in = Path((job_dir / "out.txt").read_text())
+            assert ran_in.is_relative_to(prefix / "canary"), ran_in
+            assert ran_in.name == f"test_{i}"
+            assert str(prefix) not in (job_dir / "testcase.lock").read_text()
+            assert Path(os.readlink(Path("TestResults") / f"test_{i}")) == job_dir.absolute()

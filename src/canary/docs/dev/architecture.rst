@@ -81,7 +81,12 @@ Interfaces and the app layer
 ----------------------------
 
 The CLI, TUI and API are siblings. Each one calls ``_canary.app`` and never
-duplicates what ``app`` does.
+duplicates what ``app`` does. An interface imports another only to start it: the CLI's
+``canary tui``, ``canary server`` and ``canary agent`` commands, and the file server,
+which is a transport for the API. Below the interfaces no module imports ``argparse``
+or ``_canary.cli``, except ``plugins`` and the hook modules (``history.hooks``,
+``resource_pool.hooks``), whose ``canary_addoption`` takes the parser.
+``tests/layering.py`` checks both.
 
 .. code-block:: text
 
@@ -95,18 +100,46 @@ duplicates what ``app`` does.
 
 Each operation's inputs are a stdlib dataclass in ``app``, such as
 ``RunOptions``, ``CollectOptions``, ``SelectOptions``, ``FindOptions`` or
-``RebaselineOptions``. Every field is declared with ``app.options.field()``, and
-:mod:`_canary.app.options` derives each interface's view of the dataclass from
-those fields:
+``RebaselineOptions``. Every field is declared with ``app.options.field()``: its
+type, its default and a description. The dataclass knows nothing of the
+interfaces that build it; each interface derives its own view of it:
 
-* ``add_arguments(parser, cls)`` and ``from_namespace(cls, ns)`` give the CLI
-  its argparse arguments and options object.
-* ``request_model(cls)`` gives the API its pydantic request model, which
-  rejects unknown keys. Fields declared with ``api=False``, such as ``-w``
-  (wipe), are left out.
-* ``install(options)`` writes the fields into ``config.options``. The engine
-  and plugins then read them with ``config.getoption(dest)``, whichever
-  interface supplied them.
+* Each command adds its arguments itself, with the field's name as the dest and
+  its description as the help::
+
+     parser.add_argument("-k", dest="keywords", action="append", metavar="expression",
+                         help=description(SelectionFilters, "keywords"))
+
+  Commands that share fields share the functions that add them
+  (``add_collect_arguments``, ``add_selection_arguments``, ``add_run_arguments``,
+  ``canary_hpc.add_hpc_arguments``). ``cli.options.from_namespace(cls, ns)``
+  builds the options object; ``argument_type`` and the ``Merge`` action serve
+  arguments parsed from text (``--timeout session=10m``) or merged over repeated
+  uses.
+* ``api.options.request_model(cls)`` gives the API its pydantic request model,
+  which rejects unknown keys. The API decides which fields a request may not
+  set (``NOT_IN_REQUESTS``, such as ``wipe``).
+* ``app.run`` passes what one run asks for (``workers``, ``fail_fast``,
+  ``empty_ok``, ``script_args``, and the command and options ``session.lock``
+  records) to ``Engine.run`` in a :class:`~_canary.engine.engine.RunRequest`. The
+  runner gets ``workers`` and ``fail_fast``, and each job its ``script_args``.
+  Options that are settings, likely kept from run to run (``--timeout``,
+  ``--style``, ``--copy-all-resources``), set their configuration keys for the run
+  (``timeout``, ``console_style``, ``copy_all_resources``), which every process of
+  the session reads. Core never reads an option with ``config.getoption``. A
+  plugin reads the options it registered that way, and ``install(options)`` makes
+  a plugin command's own fields available to it. ``tests/layering.py`` checks that
+  each package reads only the options it declares, and that nothing but ``config``
+  touches ``config.options``.
+
+Before any operation, an interface sets canary up with ``app.bootstrap(BootstrapOptions)``
+(:mod:`_canary.app.lifecycle`): the directory, the workspace directory, the plugins, the
+``-f``/``-c`` settings, the log level and color.  ``app.start`` then runs
+``canary_configure`` and ``app.shutdown`` runs ``canary_finish``.  ``main.main`` calls the
+two steps of ``app.bootstrap`` separately: ``lifecycle.load`` before it parses the command
+line, since the plugins it loads add subcommands and options, and ``lifecycle.configure``
+with the parsed main options after.  ``tui.launch`` runs the TUI from Python the same way, and
+``service.fs.server.serve`` the request server.
 
 Options compose by inheritance: ``RunOptions(SelectionFilters,
 CollectOptions)``. Plugin commands extend them the same way. For example,

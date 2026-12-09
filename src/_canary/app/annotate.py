@@ -43,17 +43,6 @@ class AnnotationRecord:
     record: dict[str, Any] = dataclasses.field(default_factory=dict)
 
 
-def parse_measurement(arg: str) -> dict[str, Any]:
-    """``NAME=VALUE``, the value parsed as JSON or, failing that, kept as a string."""
-    name, sep, value = arg.partition("=")
-    if not sep or not name:
-        raise ValueError(f"expected NAME=VALUE, got {arg!r}")
-    try:
-        return {name: json.loads(value)}
-    except ValueError:
-        return {name: value}
-
-
 @dataclass
 class AnnotateOptions:
     """What to add to a job's run (*records* and *measurements*, by *author*), and which run.
@@ -63,32 +52,23 @@ class AnnotateOptions:
     """
 
     records: list[AnnotationRecord] = field(
-        default_factory=list, help="Records to add, each a kind and its fields"
+        default_factory=list, description="Records to add, each a kind and its fields"
     )
     measurements: dict[str, Any] = field(
         default_factory=dict,
-        flags=("-m", "--measurement"),
-        metavar="NAME=VALUE",
-        parse=parse_measurement,
-        help="Add a measurement; the value is parsed as JSON, falling back to a string "
+        description="Add a measurement; the value is parsed as JSON, falling back to a string "
         "(repeatable)",
     )
-    replace: bool = field(
-        default=False, flags=("--replace",), help="Replace measurements already recorded"
-    )
+    replace: bool = field(default=False, description="Replace measurements already recorded")
     author: str | None = field(
-        default=None, flags=("--author",), help="Who adds the annotations (default: the user)"
+        default=None, description="Who adds the annotations (default: the user)"
     )
     job: str | None = field(
-        default=None,
-        flags=("--job",),
-        metavar="JOBID",
-        help="Annotate this job's finished run (an ID prefix or a name)",
+        default=None, description="Annotate this job's finished run (an ID prefix or a name)"
     )
     session: str | None = field(
         default=None,
-        flags=("--session",),
-        help="With --job, the run in this session (a name, a prefix or 'latest'; default: "
+        description="With --job, the run in this session (a name, a prefix or 'latest'; default: "
         "the job's latest run)",
     )
 

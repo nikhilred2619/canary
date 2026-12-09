@@ -26,7 +26,7 @@ Configuration Hooks
 spawned worker processes and HPC batch children that restore from a config
 snapshot.  It is the correct place to:
 
-- Register a config section with a schema via ``config.add_section()``.
+- Register a config section with a JSON Schema via ``config.add_section()``.
 - Register additional plugin objects that must exist in every execution
   context (see :ref:`registering-extra-plugin-objects` below).
 
@@ -36,16 +36,59 @@ not yet parsed when this hook fires.
 .. code-block:: python
 
    import canary
-   from canary import schema  # or voluptuous / jsonschema, etc.
 
    MY_SCHEMA = {
-       "enabled": bool,
-       "threshold": float,
+       "type": "object",
+       "properties": {"enabled": {"type": "boolean"}, "threshold": {"type": "number"}},
+       "additionalProperties": False,
    }
 
    @canary.hookimpl
    def canary_addconfig(config):
        config.add_section(name="my_plugin", schema=MY_SCHEMA)
+
+The schema is a JSON Schema (draft 2020-12), checked with ``jsonschema``.  JSON Schema only
+validates; to convert a valid value or fill in defaults, pass ``normalize``, a function
+that takes the value (a copy) and returns the setting:
+
+.. code-block:: python
+
+   def normalize(section):
+       return {"enabled": True, **section}
+
+   config.add_section(name="my_plugin", schema=MY_SCHEMA, normalize=normalize)
+
+``env`` maps environment variables to the settings they set, above the configuration
+files and below ``-c`` and the command line.  A process that loads its configuration from
+a snapshot (an HPC batch, a job's nested ``canary``) does not read them.  The value is
+the variable's text, so the setting's schema must accept a string, and ``normalize``
+convert it:
+
+.. code-block:: python
+
+   MY_SCHEMA = {
+       "type": "object",
+       "properties": {"threshold": {"type": ["number", "string"], "pattern": "^[0-9.]+$"}},
+   }
+
+   def normalize(section):
+       if "threshold" in section:
+           section["threshold"] = float(section["threshold"])
+       return section
+
+   env = {"MY_THRESHOLD": "my_plugin:threshold"}
+   config.add_section(name="my_plugin", schema=MY_SCHEMA, env=env, normalize=normalize)
+
+To convert the variable's text first, map it to ``(path, convert)``.  Of two variables
+that set the same path, the later in ``env`` wins:
+
+.. code-block:: python
+
+   env = {
+       "MY_DISABLE": ("my_plugin:enabled", lambda raw: raw.lower() not in ("1", "true")),
+       "MY_ENABLE": ("my_plugin:enabled", lambda raw: raw.lower() in ("1", "true")),
+   }
+   config.add_section(name="my_plugin", schema=MY_SCHEMA, env=env)
 
 **canary_configure**: Validate and apply configuration after option parsing
 
@@ -192,7 +235,7 @@ Configuration Examples
 
 .. code-block:: python
 
-   MY_RESOURCE_SCHEMA = {"accelerators": list}
+   MY_RESOURCE_SCHEMA = {"type": "object", "properties": {"accelerators": {"type": "array"}}}
 
    @canary.hookimpl
    def canary_addoption(parser):
@@ -230,7 +273,10 @@ Configuration Integration
 
 .. code-block:: python
 
-   MY_SECTION_SCHEMA = {"key": str, "extra": str}
+   MY_SECTION_SCHEMA = {
+       "type": "object",
+       "properties": {"key": {"type": "string"}, "extra": {"type": "string"}},
+   }
 
    @canary.hookimpl
    def canary_addconfig(config):

@@ -4,8 +4,8 @@
 """Testing utilities for the request server's tests.
 
 The caller side (:func:`drop`, :func:`wait_result`, :func:`cancel`, ...) uses nothing but
-files and the standard library, as a real caller would; :class:`Serving` and
-:func:`start_server_process` run a server for a test.
+files and the standard library, as a real caller would; :class:`Serving`,
+:func:`start_server_process` and :func:`wait_for_server` run a server for a test.
 """
 
 import json
@@ -116,10 +116,15 @@ def start_server_process(cwd, timeout=60.0, *, stdout=None, args=(), options=())
         stdout=stdout if stdout is not None else subprocess.DEVNULL,
         stderr=subprocess.STDOUT if stdout is not None else subprocess.DEVNULL,
     )
-    root = Path(cwd) / ".canary"
+    return wait_for_server(Path(cwd) / ".canary", proc, timeout)
+
+
+def wait_for_server(root, proc: subprocess.Popen, timeout: float = 60.0) -> subprocess.Popen:
+    """Wait until *proc* is the live server of the workspace at *root*; kill it if it is
+    not within *timeout* seconds."""
     deadline = time.time() + timeout
     while time.time() < deadline:
-        info = server.live_server(root)
+        info = server.live_server(Path(root))
         if info is not None and info.pid == proc.pid:
             return proc
         assert proc.poll() is None, "server exited during startup"

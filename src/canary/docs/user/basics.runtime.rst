@@ -46,25 +46,24 @@ to set a tests timeout to 5 minutes add the following the test file:
 If the timeout is not explicitly set, it is set based on the presence of the ``fast`` and ``long``
 keywords in a manner similar to `vvtest <https://github.com/sandialabs/vvtest>`_:
 
-* If a test is marked ``fast``, its timeout defaults to 30 seconds.
-* If a test is marked ``long``, its timeout defaults to 10 minutes.
+* If a test is marked ``fast``, its timeout defaults to 2 minutes.
+* If a test is marked ``long``, its timeout defaults to 15 minutes.
 * Otherwise the timeout is 5 minutes.
 
-These values are configurable in the ``test:timeout`` :ref:`configuration setting <canary-config>`:
+These values are configurable in the ``timeout`` :ref:`configuration setting <canary-config>`:
 
-.. code-block:: ini
+.. code-block:: yaml
 
-   test:
-     timeout:
-       fast = 30s
-       long = 10m
-       default = 5m
+   timeout:
+     fast: 2m
+     long: 15m
+     default: 5m
 
 which can also be set from the command line, eg:
 
 .. code-block:: console
 
-   canary -c test:timeout:fast:60s ...
+   canary -c timeout:fast:60s ...
 
 .. note::
 
@@ -96,12 +95,11 @@ the cache safe for:
 * multiple HPC batch jobs sharing a single cache directory on a network filesystem.
 
 To share a cache across workspaces or batch invocations, point all of them at the same directory
-using the ``run.cache.dir`` configuration key or the ``CANARY_CACHE_DIR`` environment variable:
+using the ``cache:dir`` configuration key or the ``CANARY_CACHE_DIR`` environment variable:
 
 .. code-block:: yaml
 
-   run:
-     cache:
-       dir: /shared/filesystem/path/to/cache
+   cache:
+     dir: /shared/filesystem/path/to/cache
 
 See :ref:`configuration-sections` for the full resolution order.

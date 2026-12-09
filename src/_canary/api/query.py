@@ -3,7 +3,9 @@
 # SPDX-License-Identifier: MIT
 """The /canary/query/* endpoints (read-only)."""
 
+import codecs
 import json
+import os
 import sqlite3
 from pathlib import Path
 from typing import Any
@@ -125,9 +127,12 @@ def job_log(request: QueryJobLogRequest, ctx: Context) -> dict[str, Any]:
             else "no output"
         )
         raise RequestError(404, f"job {request.job_id!r} has {what}")
-    lines = file.read_text(errors="replace").splitlines(keepends=True)
-    shown = lines[-request.tail :] if request.tail else lines
-    return {"path": public_path(str(file), ctx), "text": "".join(shown), "lines": len(lines)}
+    if request.tail:
+        text, count = _tail(file, request.tail), _count_lines(file)
+    else:
+        text = file.read_text(errors="replace")
+        count = len(text.splitlines())
+    return {"path": public_path(str(file), ctx), "text": text, "lines": count}
 
 
 def session(request: QuerySessionRequest, ctx: Context) -> Any:
@@ -166,8 +171,36 @@ def _output_file(exec_dir: str, stream: str = "stdout") -> Path | None:
     return file if file is not None and file.is_file() else None
 
 
-def _tail(file: Path, lines: int) -> str:
-    return "".join(file.read_text(errors="replace").splitlines(keepends=True)[-lines:])
+def _tail(file: Path, lines: int, block: int = 1 << 16) -> str:
+    """The last *lines* lines of *file*, read from its end: a log may be gigabytes.
+
+    Lines are those of ``str.splitlines``, and line ends are ``\n`` (as ``Path.read_text``
+    gives them).  Every ``\n`` ends a line, so once the bytes read
+    hold more than *lines* of them, they hold the last *lines* lines; the partial first
+    line, and any character the read cut in two, is dropped.
+    """
+    with open(file, "rb") as fh:
+        end = fh.seek(0, os.SEEK_END)
+        start, data = end, b""
+        while start > 0 and data.count(b"\n") <= lines:
+            start = max(0, start - block)
+            fh.seek(start)
+            data = fh.read(end - start)
+    text = data.decode(errors="replace").replace("\r\n", "\n").replace("\r", "\n")  # as read_text
+    return "".join(text.splitlines(keepends=True)[-lines:])
+
+
+def _count_lines(file: Path, block: int = 1 << 20) -> int:
+    """How many lines (``str.splitlines``) *file* has, without holding more than a line."""
+    decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+    count, rest = 0, ""
+    with open(file, "rb") as fh:
+        while data := fh.read(block):
+            # The last piece may go on in the next block ("\r" then "\n" is one break).
+            pieces = (rest + decoder.decode(data)).splitlines(keepends=True)
+            rest = pieces.pop() if pieces else ""
+            count += len(pieces)
+    return count + len((rest + decoder.decode(b"", final=True)).splitlines())
 
 
 def failures(request: QueryFailuresRequest, ctx: Context) -> list[JobRecord]:

@@ -7,14 +7,16 @@ import argparse
 import json
 import sys
 from typing import TYPE_CHECKING
+from typing import Any
 
 from ..core.job import MeasurementExists
 from ..plugins.hookspec import hookimpl
+from ..util import json_helper
 from .base import CanarySubcommand
 
 if TYPE_CHECKING:
     from ..app.annotate import AnnotationRecord
-    from ..config.argparsing import Parser
+    from .argparsing import Parser
 
 
 @hookimpl
@@ -41,7 +43,9 @@ string.  A measurement added to a finished run also gets a `measurement` record.
 
     def setup_parser(self, parser: "Parser") -> None:
         from ..app.annotate import AnnotateOptions
-        from ..app.options import add_arguments
+        from ..app.options import description
+        from .options import Merge
+        from .options import argument_type
 
         parser.add_argument(
             "-r",
@@ -53,12 +57,35 @@ string.  A measurement added to a finished run also gets a `measurement` record.
             metavar="ARG",
             help="Add a record: KIND [KEY=VALUE ... | JSON] (repeatable)",
         )
-        add_arguments(parser, AnnotateOptions)
+        parser.add_argument(
+            "-m",
+            "--measurement",
+            dest="measurements",
+            action=Merge,
+            start=dict,
+            type=argument_type(parse_measurement),
+            metavar="NAME=VALUE",
+            help=description(AnnotateOptions, "measurements"),
+        )
+        parser.add_argument(
+            "--replace",
+            dest="replace",
+            action="store_true",
+            default=False,
+            help=description(AnnotateOptions, "replace"),
+        )
+        parser.add_argument("--author", dest="author", help=description(AnnotateOptions, "author"))
+        parser.add_argument(
+            "--job", dest="job", metavar="JOBID", help=description(AnnotateOptions, "job")
+        )
+        parser.add_argument(
+            "--session", dest="session", help=description(AnnotateOptions, "session")
+        )
 
     def execute(self, args: argparse.Namespace) -> int:
         from ..app.annotate import AnnotateOptions
         from ..app.annotate import annotate
-        from ..app.options import from_namespace
+        from .options import from_namespace
 
         try:
             args.records = [parse_record(arg) for arg in args.records]
@@ -67,6 +94,17 @@ string.  A measurement added to a finished run also gets a `measurement` record.
             sys.stderr.write(f"canary annotate: {e}\n")
             return 1
         return 0
+
+
+def parse_measurement(arg: str) -> dict[str, Any]:
+    """``NAME=VALUE``, the value parsed as JSON or, failing that, kept as a string."""
+    name, sep, value = arg.partition("=")
+    if not sep or not name:
+        raise ValueError(f"expected NAME=VALUE, got {arg!r}")
+    try:
+        return {name: json_helper.loads(value)}
+    except ValueError:
+        return {name: value}
 
 
 def parse_record(arg: list[str]) -> "AnnotationRecord":

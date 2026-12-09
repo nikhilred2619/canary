@@ -123,9 +123,13 @@ def which(
         paths.extend(path)
 
     for name in args:
-        exe = os.path.abspath(name)
-        if os.path.isfile(exe) and os.access(exe, os.X_OK):
-            return exe
+        if os.sep in name or (os.altsep and os.altsep in name):
+            # A path names the file itself; a bare name is only looked up on the path,
+            # never in the current directory, as with a shell.
+            exe = os.path.abspath(name)
+            if os.path.isfile(exe) and os.access(exe, os.X_OK):
+                return exe
+            continue
         for directory in paths:
             exe = os.path.join(directory, name)
             if os.path.isfile(exe) and os.access(exe, os.X_OK):
@@ -587,16 +591,20 @@ def write_directory_tag(file: PathLike) -> None:
     )
 
 
-def atomic_write(path: pathlib.Path, text: str) -> None:
+def atomic_write(path: pathlib.Path, text: str, mode: int | None = None) -> None:
     """Write ``text`` to ``path`` atomically using a temp-file and ``os.replace``.
 
     Args:
         path: Destination file path.
         text: Text content to write.
+        mode: Permissions of the file, set before it replaces ``path`` (``mkstemp``
+            creates it ``0600``), so a reader never finds it with other permissions.
     """
     dir = path.parent
     fd, tmp_path = tempfile.mkstemp(dir=dir, prefix=".tmp-", suffix=".json")
     try:
+        if mode is not None:
+            os.fchmod(fd, mode)
         with os.fdopen(fd, "w") as fh:
             fh.write(text)
             fh.flush()

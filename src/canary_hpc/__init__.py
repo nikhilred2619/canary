@@ -13,6 +13,7 @@ from typing import Any
 import canary
 from _canary.cli.run import Run
 from _canary.plugins.user_execspace import add_exec_prefix_option
+from _canary.resource_pool.hooks import add_oversubscribe_option
 from _canary.util.rich import bold
 
 from .argparsing import CANARY_HPC_ALLOW_HYPERTHREADING_ENV
@@ -75,20 +76,20 @@ def canary_cmdline_modifyargs(parser: "canary.Parser", args: argparse.Namespace)
 
 
 @canary.hookimpl
-def canary_addoption(parser: "canary.Parser") -> None:
-    from _canary.app.options import add_arguments
+def canary_addconfig(config: "canary.Config") -> None:
+    # hpc run keeps exec_prefix here, for its batches rather than itself.
+    schema = {
+        "type": "object",
+        "properties": {"exec_prefix": {"type": ["string", "null"]}},
+        "additionalProperties": False,
+    }
+    config.add_section("hpc", schema)
 
-    from . import app
+
+@canary.hookimpl
+def canary_addoption(parser: "canary.Parser") -> None:
     from .conductor import LegacyParserAdapter
 
-    parser.add_argument(
-        "--hpc-backend",
-        dest="hpc_backend",
-        metavar="BACKEND",
-        group="canary hpc",
-        default=os.getenv("CANARY_HPC_BACKEND") or argparse.SUPPRESS,
-        help="Use this HPC backend [default: None]",
-    )
     parser.add_argument(
         "--hpc-batch-name",
         dest="hpc_batch_name",
@@ -101,11 +102,12 @@ def canary_addoption(parser: "canary.Parser") -> None:
             "[alias: -b name=TEMPLATE]"
         ),
     )
-    add_arguments(LegacyParserAdapter(parser), app.HPCOptions)
+    add_hpc_arguments(LegacyParserAdapter(parser))
     # ``canary hpc run`` builds its own parser, so core run options added by
     # plugins are not inherited; offer the execution prefix explicitly.  The
     # conductor forwards it to ``canary hpc exec``, where the jobs execute.
     add_exec_prefix_option(parser, command=["hpc::run", "hpc::exec"])
+    add_oversubscribe_option(parser, command="hpc::run")
     # Supplement (do not replace) the base `canary run --timeout` help with the HPC
     # queue type.  `-b queue_timeout=T` remains accepted for backward compatibility
     # but is intentionally NOT advertised as its own option; point users at --timeout.
@@ -127,6 +129,67 @@ HPC timeout types:\n\n
         except ValueError:
             # --timeout may not be present in every parser context; best-effort.
             pass
+
+
+def add_hpc_arguments(parser: Any) -> None:
+    """Add the arguments of :class:`~canary_hpc.app.HPCOptions`' fields to *parser* (a
+    parser, an argument group, or the ``canary run`` adapter)."""
+    from _canary.app.options import description
+    from _canary.cli.options import Merge
+    from _canary.cli.options import argument_type
+
+    from .app import HPCOptions
+    from .argparsing import CanaryHPCSchedulerArgs
+    from .argparsing import _allow_hyperthreading_default
+
+    parser.add_argument(
+        "--backend",
+        "--scheduler",
+        dest="hpc_backend",
+        metavar="BACKEND",
+        default=os.getenv("CANARY_HPC_BACKEND"),
+        help=description(HPCOptions, "hpc_backend"),
+    )
+    parser.add_argument(
+        "--submit-arg",
+        "--scheduler-args",
+        dest="hpc_submit_args",
+        action=Merge,
+        start=CanaryHPCSchedulerArgs.defaults,
+        type=argument_type(CanaryHPCSchedulerArgs.parse),
+        metavar="ARGS",
+        help=description(HPCOptions, "hpc_submit_args"),
+    )
+    parser.add_argument(
+        "--batch-spec",
+        dest="hpc_batchspec",
+        action=Merge,
+        start=CanaryHPCBatchSpec.defaults,
+        type=argument_type(CanaryHPCBatchSpec.parse),
+        metavar="SPEC",
+        help=description(HPCOptions, "hpc_batchspec"),
+    )
+    parser.add_argument(
+        "--batch-workers",
+        dest="hpc_batch_workers",
+        type=int,
+        metavar="WORKERS",
+        help=description(HPCOptions, "hpc_batch_workers"),
+    )
+    parser.add_argument(
+        "--allow-hyperthreading",
+        dest="hpc_allow_hyperthreading",
+        action="store_true",
+        default=_allow_hyperthreading_default(),
+        help=description(HPCOptions, "hpc_allow_hyperthreading"),
+    )
+    parser.add_argument(
+        "--batch-exact-estimate",
+        dest="hpc_batch_exact_estimate",
+        action="store_true",
+        default=False,
+        help=description(HPCOptions, "hpc_batch_exact_estimate"),
+    )
 
 
 @canary.hookimpl
@@ -221,9 +284,6 @@ class HPC(canary.CanarySubcommand):
     description = "Manage and run job batches on an HPC scheduler"
 
     def setup_parser(self, parser: canary.Parser):
-        from _canary.app.options import add_arguments
-
-        from . import app
         from .executor import CanaryHPCExecutor
 
         subparsers = parser.add_subparsers(dest="hpc_cmd", title="subcommands", metavar="")
@@ -237,13 +297,20 @@ Slurm timeout types:\n\n
 • type={bold("queue")}, maximum time to wait in the slurm queue before treating it as timed out.
 """,
         )
-        add_arguments(p.add_argument_group(title="Batched execution options"), app.HPCOptions)
+        add_hpc_arguments(p.add_argument_group(title="Batched execution options"))
 
         p = subparsers.add_parser("exec", help="Execute (run) the batch")
         CanaryHPCExecutor.setup_parser(p)
 
-        p = subparsers.add_parser("info", help="Show HPC scheduler basic info")
-        p.add_argument("hpc_backend", metavar="backend", help="Show information on this backend")
+        p = subparsers.add_parser("info", help="Show an HPC backend and its resource pool")
+        p.add_argument(
+            "--backend",
+            dest="hpc_backend",
+            metavar="BACKEND",
+            default=os.getenv("CANARY_HPC_BACKEND"),
+            help="Show this backend [default: $CANARY_HPC_BACKEND]",
+        )
+        p.add_argument("info_backend", nargs="?", metavar="backend", help="The same as --backend")
 
         p = subparsers.add_parser("log", help="Print the batch log")
         p.add_argument("batch_id", nargs="?", help="Batch ID")
@@ -257,7 +324,7 @@ Slurm timeout types:\n\n
         )
 
     def execute(self, args: argparse.Namespace) -> int:
-        from _canary.app.options import from_namespace
+        from _canary.cli.options import from_namespace
 
         from . import app
         from .executor import CanaryHPCExecutor
@@ -265,12 +332,10 @@ Slurm timeout types:\n\n
         if args.hpc_cmd == "run":
             return app.run(from_namespace(app.HPCRunOptions, args))
         elif args.hpc_cmd == "info":
-            import hpc_connect
-
-            backend: hpc_connect.Backend = hpc_connect.get_backend(
-                args.hpc_backend, **backend_options()
-            )
-            print(backend.describe())
+            name = args.info_backend or args.hpc_backend
+            if name is None:
+                raise ValueError("canary hpc info: name a backend with --backend")
+            print(describe_backend(name))
             return 0
         elif args.hpc_cmd == "log":
             display_batch_log(args.batch_id)
@@ -294,46 +359,37 @@ Slurm timeout types:\n\n
         return
 
 
-@canary.hookimpl(tryfirst=True)
+@canary.hookimpl
 def canary_resource_pool_fill(config: canary.Config) -> dict[str, Any] | None:
-    command = config.getoption("hpc_cmd")
-    if command == "exec":
-        workspace = Path(config.getoption("hpc_workspace"))
-        if not workspace.exists():
-            raise ValueError(f"Workspace {workspace} does not exist")
-        return fill_batch_resource_pool(workspace)
+    """The backend's pool.
+
+    Not ``tryfirst``: a pool another source fills first (``-r``, a configured pool) is
+    not the backend's, and ``canary hpc run`` refuses it (:class:`CanaryHPCConductor`).
+    """
+    if config.getoption("hpc_cmd") == "exec":
+        return None  # the batch's pool is in its configuration
     backend = config.getoption("hpc_backend")
     if backend is None:
         return None
-    _reject_canary_resource_overrides(config, backend)
     return fill_hpc_resource_pool(backend)
 
 
-def _reject_canary_resource_overrides(config: canary.Config, backend: str) -> None:
-    forbidden: list[str] = []
-    if config.getoption("resource_pool_mods"):
-        forbidden.append("-r/--resource-pool modifiers")
-    if config.getoption("resource_pool_file"):
-        forbidden.append("--resource-pool-file")
-    if config.getoption("oversubscribe"):
-        forbidden.append("--oversubscribe")
-    if forbidden:
-        opts = ", ".join(forbidden)
-        raise ValueError(
-            "Canary HPC mode requires the selected hpc_connect backend to define "
-            f"the test resource pool. Resource-pool overrides are not allowed with "
-            f"HPC backend {backend!r}: {opts}. "
-            "Configure CPUs, GPUs, nodes, and other resources in the hpc_connect backend instead."
-        )
+def describe_backend(name: str) -> str:
+    """The description of the backend *name* and a summary of the resource pool it gives."""
+    import hpc_connect
 
-
-def fill_batch_resource_pool(workspace: Path) -> dict[str, Any]:
-    """Load the batch-local topology-aware resource pool."""
-    f = workspace / "resource_pool.json"
-    if not f.exists():
-        raise FileNotFoundError(f"Missing batch resource pool file: {f}")
-    fd = json.loads(f.read_text())
-    return fd["resource_pool"]
+    backend: hpc_connect.Backend = hpc_connect.get_backend(name, **backend_options())
+    lines = [backend.describe().rstrip(), "", "Resource pool:"]
+    for node in fill_hpc_resource_pool(name)["nodes"]:
+        count = len(node["id"]) if isinstance(node["id"], list) else 1
+        counts = []
+        for rtype, specs in sorted(node["resources"].items()):
+            slots = sum(spec.get("slots", 1) for spec in specs)
+            counts.append(
+                f"{rtype}={len(specs)}" + (f" ({slots} slots)" if slots != len(specs) else "")
+            )
+        lines.append(f"  {count} node{'s' if count != 1 else ''}, each with {', '.join(counts)}")
+    return "\n".join(lines)
 
 
 def fill_hpc_resource_pool(b: str) -> dict[str, Any]:
@@ -374,12 +430,12 @@ def fill_hpc_resource_pool(b: str) -> dict[str, Any]:
 
     resource_types = {_canonical_resource_type(rtype) for rtype in backend.resource_types()}
     resource_types.update({"cpus", "gpus"})
-    nodes: list[dict[str, Any]] = []
-    for i in range(backend.node_count):
-        resources: dict[str, list[dict[str, Any]]] = {}
-        for rtype in sorted(resource_types):
-            resources[rtype] = _resource_specs(_count_per_node(rtype), rtype=rtype)
-        nodes.append({"id": str(i), "resources": resources})
+    resources: dict[str, list[dict[str, Any]]] = {}
+    for rtype in sorted(resource_types):
+        resources[rtype] = _resource_specs(_count_per_node(rtype), rtype=rtype)
+    # One entry for the backend's identical nodes; the pool has one node per id.
+    ids = [str(i) for i in range(backend.node_count)]
+    nodes: list[dict[str, Any]] = [{"id": ids, "resources": resources}] if ids else []
     props = {"hpc_backend": backend.name, "source": "canary hpc", "node_count": backend.node_count}
     return {"allow_multinode": True, "additional_properties": props, "nodes": nodes}
 
@@ -622,7 +678,7 @@ def display_batch_log(id: str) -> None:
     print(f"{file}:")
     if not file.exists():
         raise FileNotFoundError(file)
-    page(file.read_text())
+    page(file.read_text(), no_pager=canary.config.get("no_pager"))
 
 
 class CanaryHPCHooks:

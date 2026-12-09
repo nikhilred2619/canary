@@ -67,8 +67,7 @@ class SubprocessLauncher(Launcher):
         with self.context(job):
             args: list[str] = list(job.spec.command)
             args.extend(self.default_args)
-            if a := config.getoption("script_args"):
-                args.extend(a)
+            args.extend(job.script_args)
             if a := job.get_attribute("script_args"):
                 args.extend(a)
             if not args:

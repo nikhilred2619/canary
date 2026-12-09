@@ -12,8 +12,8 @@ import pluggy
 
 if TYPE_CHECKING:
     from ..api.dispatch import EndpointRegistry
+    from ..cli.argparsing import Parser
     from ..cli.base import CanarySubcommand
-    from ..config.argparsing import Parser
     from ..config.config import Config as CanaryConfig
     from ..core.job import Job
     from ..engine.selector import RuntimeSelector
@@ -58,12 +58,18 @@ def canary_addoption(parser: "Parser") -> None:
 
     Args:
       parser: To add command line options, call
-        :py:func:`parser.add_argument(...) <config.argparsing.Parser.add_argument>`.
+        :py:func:`parser.add_argument(...) <_canary.cli.argparsing.Parser.add_argument>`.
 
     Options can later be accessed through the :py:class:`config <canary.Config>` object:
 
     - :py:func:`config.getoption(name) <canary.Config.getoption>` to
       retrieve the value of a command line option.
+
+    An option that overrides a configuration setting for one invocation can say so with
+    ``config="section:key"``: the value given on the command line then becomes that
+    key's value, as ``-c section:key:VALUE`` would make it, and the setting reaches every
+    process of the run in the configuration.  The section must be one a
+    ``canary_addconfig`` hook adds.
 
     .. note::
         This hook is incompatible with ``hookwrapper=True``.
@@ -77,7 +83,7 @@ def canary_addcommand(parser: "Parser") -> None:
 
     Args:
       parser: To add a command, call
-        :py:func:`parser.add_command(...) <config.argparsing.Parser.add_command>`.
+        :py:func:`parser.add_command(...) <_canary.cli.argparsing.Parser.add_command>`.
 
     .. note::
         The command should be a subclass of :py:class:`canary.CanarySubcommand`
@@ -141,7 +147,7 @@ def canary_cmdline_modifyargs(parser: "Parser", args: "argparse.Namespace") -> N
 
     Called after ``canary_cmdline_parse`` has produced a namespace.  Plugins
     may inspect or modify ``args`` in place to normalise values or inject
-    defaults before ``config.set_main_options`` runs.
+    defaults before the main options are applied (``app.lifecycle.configure``).
 
     Args:
         parser: The argument parser.
@@ -265,7 +271,9 @@ def canary_addconfig(config: "CanaryConfig") -> None:
     batch child restores configuration from a snapshot.  This makes it the
     correct place to:
 
-    * Register a config section with a schema via ``config.add_section()``.
+    * Register a config section with a JSON Schema via ``config.add_section()``,
+      optionally with the environment variables that set its keys (``env=``) and the
+      conversion of a valid value (``normalize=``).
     * Register additional plugin objects that must be present in every
       execution context (worker processes, HPC batch children).
 
@@ -274,7 +282,11 @@ def canary_addconfig(config: "CanaryConfig") -> None:
 
     Example — registering a config section::
 
-        MY_SCHEMA = {"enabled": bool, "threshold": float}
+        MY_SCHEMA = {
+            "type": "object",
+            "properties": {"enabled": {"type": "boolean"}, "threshold": {"type": "number"}},
+            "additionalProperties": False,
+        }
 
         @canary.hookimpl
         def canary_addconfig(config):
@@ -677,13 +689,21 @@ def canary_runtest_finish(case: "Job") -> None:
     implementations then run (e.g. capturing the environment or post-processing
     results).
 
+    It fires for every job whose ``canary_runteststart`` was attempted: a job whose
+    setup raised (``BROKEN``) or whose ``canary_runtest`` raised (``ERROR``) too, so
+    an implementation can clean up after setup or take mitigation steps.  It must
+    tolerate missing outputs.  An implementation that raises does not change the
+    job's outcome, except that a job that passed becomes ``PASS_WITH_ERRORS``; the
+    failure is added to the job's reason.
+
     Args:
         The test case.
 
     Note:
-      Every implementation runs with ``cwd`` set to ``case.workspace.dir``,
-      so relative paths (e.g. output files written by the test) resolve
-      correctly without needing to reference ``case.workspace.dir`` explicitly.
+      Every implementation runs with ``cwd`` set to ``case.workspace.dir`` (when
+      it exists), so relative paths (e.g. output files written by the test)
+      resolve correctly without needing to reference ``case.workspace.dir``
+      explicitly.
     """
 
 

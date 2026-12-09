@@ -83,6 +83,18 @@ of its dependency:
 If a condition is not met, the dependent job receives a ``blocked`` status rather than
 running.
 
+Overlapping patterns
+--------------------
+
+A job matched by more than one of a test's patterns is one dependency of that test.
+With ``depends_on("base.n=*")`` and ``depends_on("base.n=1")``, ``base.n=1`` is a
+dependency once.
+
+The patterns must then agree on the condition.  If one needs the job to succeed and
+the other accepts any result, canary does not choose between them: collection fails
+with an error naming both patterns and the job.  Narrow one of the patterns so that
+the job matches only one of them.
+
 Dependency groups
 -----------------
 

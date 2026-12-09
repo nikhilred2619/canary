@@ -21,12 +21,11 @@ from typing import Any
 from typing import Iterable
 from typing import Type
 
-from schema import Schema
-
 from .. import config
 from ..util import filesystem
 from ..util import json_helper as json
 from ..util import logging
+from ..util.schema import validate
 from ..util.string import stringify
 from . import when
 
@@ -126,8 +125,18 @@ class Rule:
 
     @staticmethod
     def validate(data) -> Any:
-        schema = Schema({"module": str, "classname": str, "params": {str: object}})
-        return schema.validate(data)
+        schema = {
+            "type": "object",
+            "properties": {
+                "module": {"type": "string"},
+                "classname": {"type": "string"},
+                "params": {"type": "object"},
+            },
+            "required": ["module", "classname", "params"],
+            "additionalProperties": False,
+        }
+        validate(data, schema)
+        return data
 
     @staticmethod
     def reconstruct(serialized: str) -> "Rule":

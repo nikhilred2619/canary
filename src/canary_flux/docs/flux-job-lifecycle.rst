@@ -194,7 +194,7 @@ Job with Timeouts
 .. code-block:: console
 
    # Run with timeout configuration
-   canary flux run --timeout queue=30m,allocation=2h ./basic
+   canary flux run --timeout queue=30m --timeout allocation=2h ./basic
 
 Job Lifecycle Comparison
 ========================

@@ -62,11 +62,10 @@ import hashlib
 from collections import deque
 from pathlib import Path
 from typing import TYPE_CHECKING
+from typing import Any
+from typing import ClassVar
 from typing import Generator
 from typing import Iterable
-
-from schema import Or
-from schema import Schema
 
 from .. import config
 from ..core.job_graph import make_job_graph
@@ -76,6 +75,7 @@ from ..core.rules import Rule
 from ..core.rules import RuntimeRule
 from ..util import json_helper as json
 from ..util import logging
+from ..util.schema import validate
 
 if TYPE_CHECKING:
     from ..core.job import Job
@@ -103,22 +103,22 @@ class SelectorSnapshot:
     def serialize(self) -> str:
         return json.dumps_min(dataclasses.asdict(self))
 
-    @staticmethod
-    def schema() -> Schema:
-        s = Schema(
-            {
-                "spec_set_id": str,
-                "masked": Or({str: str}, {}),  # type: ignore
-                "rules": [str],
-                "created_on": str,
-            }
-        )
-        return s
+    schema: ClassVar[dict[str, Any]] = {
+        "type": "object",
+        "properties": {
+            "spec_set_id": {"type": "string"},
+            "masked": {"type": "object", "additionalProperties": {"type": "string"}},
+            "rules": {"type": "array", "items": {"type": "string"}},
+            "created_on": {"type": "string"},
+        },
+        "required": ["spec_set_id", "masked", "rules", "created_on"],
+        "additionalProperties": False,
+    }
 
     @classmethod
     def reconstruct(cls, serialized: str) -> "SelectorSnapshot":
         data = json.loads(serialized)
-        SelectorSnapshot.schema().validate(data)
+        validate(data, SelectorSnapshot.schema)
         return cls(**data)
 
     def is_compatible_with_specs(self, specs: list["JobSpec"]) -> bool:

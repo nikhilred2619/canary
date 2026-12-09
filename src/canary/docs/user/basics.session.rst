@@ -36,6 +36,7 @@ Sessions are stored in the workspace ``sessions/`` directory:
    └── sessions/
        └── {session_name}/
            ├── session.lock        # Session manifest
+           ├── config.json         # The configuration the session runs with
            ├── job1_dir/           # Job execution directories
            │   ├── testcase.lock   # Job state
            │   ├── canary-out.txt  # stdout
@@ -81,7 +82,7 @@ session starts and ends.  Like ``testcase.lock`` for a job, it can be read on it
      "environment": {"canary_version": "26.12.1", "host": "node01", "user": "me",
                      "pid": 210239, "cwd": "/work"},
      "argv": ["canary", "run", "."],
-     "config": {"...": "..."},
+     "config": "config.json",
      "measurements": {}
    }
 
@@ -92,8 +93,19 @@ session starts and ends.  Like ``testcase.lock`` for a job, it can be read on it
   directory.  ``excluded`` counts the selected jobs that were not run, by reason.
 - ``request`` holds the options the command ran with (unset ones omitted);
   ``environment`` says who ran the session, where, and with which canary.
+- ``config`` names the session's configuration file, beside it.
 
 This file is written by ``canary`` and should not be edited manually.
+
+config.json
+-----------
+
+The configuration the session runs with, written once, when the session is prepared:
+every scope, ``-f``, ``-c`` and the options merged, with the resource pool canary built
+as its ``resource_pool``.
+Each job's environment names it in ``CANARYCFGFILE``, so a ``canary`` run inside a job
+loads it.  An HPC batch writes its own ``config.json``, a layer over the session's that
+sets only the batch's pool (see :ref:`the HPC execution model <hpc-config-layer>`).
 
 The latest session
 ------------------

@@ -4,14 +4,13 @@
 """Work endpoints.  Each runs in the worker child (:mod:`_canary.service.fs.worker`).
 
 Each works through the application layer and returns the result's data.  ``/canary/run``
-fills the options object as ``canary run``'s command line would (:func:`options_for`) and
-runs it; its data is ``{"exit_code": N}`` (:func:`exit_code`).  ``canary_hpc``'s
-``/canary/hpc/run`` does the same with ``canary_hpc.app.run``.
+sets the worker up for a run (:func:`start_run`) and runs its options; its data is
+``{"exit_code": N}`` (:func:`exit_code`).  ``canary_hpc``'s ``/canary/hpc/run`` does the
+same with ``canary_hpc.app.run``.
 """
 
 import argparse
 import contextlib
-import functools
 import os
 from typing import Any
 from typing import Callable
@@ -36,8 +35,6 @@ from _canary.app.selection import delete_selection as app_delete_selection
 from _canary.app.selection import rename_selection as app_rename_selection
 from _canary.app.selection import select as app_select
 from _canary.config import ConfigError
-from _canary.config.argparsing import Parser
-from _canary.config.argparsing import make_argument_parser
 from _canary.core.job import MeasurementExists
 from _canary.persistence.database import NotASelection
 from _canary.stop import SessionTerminated
@@ -58,64 +55,19 @@ from .roots import scanned_paths
 logger = logging.get_logger(__name__)
 
 
-@functools.cache
-def parser() -> Parser:
-    """Canary's parser, with every plugin's commands and options."""
-    parser = make_argument_parser()
-    config.pluginmanager.hook.canary_addcommand(parser=parser)
-    config.pluginmanager.hook.canary_addoption(parser=parser)
-    return parser
+def start_run() -> None:
+    """Set the worker up for a run as canary's start-up would, with no command line.
 
-
-def options_for(request: Any, *command: str) -> argparse.Namespace:
-    """Fill the options object for ``canary COMMAND`` from the options dataclass *request*.
-
-    The namespace starts from every option's default (plugins' too) and takes the
-    request's fields, then goes through what ``canary`` does after parsing: the
-    ``canary_cmdline_modifyargs`` hook, ``config.set_main_options`` and loading the
-    session's plugins (the request's ``canaryhooks.py``).  ``config.getoption`` then
-    answers as it would for the equivalent command line.
+    The server's command line is not the request's, and a request has none:
+    ``config.getoption`` answers only what the operation installs (a plugin command's
+    options) and the bootstrap options.  The request's
+    ``canaryhooks.py`` (its cwd) is loaded here, so its session hooks run and an import
+    error fails the request instead of being skipped.
     """
-    p = parser()
-    ns = defaults(p, *command)
-    vars(ns).update(vars(request))
-    config.pluginmanager.hook.canary_cmdline_modifyargs(parser=p, args=ns)
-    config.set_main_options(ns)
-    # As canary's start-up does: load the request's ``canaryhooks.py`` (its cwd) here, so
-    # its session hooks run and an import error fails the request instead of being skipped.
+    config.set_options(argparse.Namespace())
+    config.apply_main_options()
     for spec in config.session_plugins:
         config.pluginmanager.consider_plugin_spec(spec)
-    return ns
-
-
-def defaults(parser: argparse.ArgumentParser, *command: str) -> argparse.Namespace:
-    """The namespace ``canary COMMAND`` parses to with no further arguments.
-
-    Every option's default, the main parser's and each subcommand's (the subcommand's
-    win, as in argparse), with the subcommand dests (``command``, ...) set -- without a
-    command line and without running any action.
-    """
-    ns = argparse.Namespace()
-    current = parser
-    chain = [parser]
-    for name in command:
-        sub = next(a for a in current._actions if isinstance(a, argparse._SubParsersAction))
-        setattr(ns, sub.dest, name)
-        current = sub.choices[name]
-        chain.append(current)
-    for p in chain:
-        for action in p._actions:
-            if isinstance(action, argparse._SubParsersAction) or action.dest == argparse.SUPPRESS:
-                continue
-            if action.default is argparse.SUPPRESS:
-                continue
-            value = action.default
-            if isinstance(value, str):
-                value = p._get_value(action, value)  # as argparse converts string defaults
-            setattr(ns, action.dest, value)
-        for key, value in p._defaults.items():
-            setattr(ns, key, value)
-    return ns
 
 
 def exit_code(session: Callable[[], int]) -> int:
@@ -172,7 +124,7 @@ def check_run_paths(pathspec: list[str], ctx: Context) -> None:
 
 def run(request: RunOptions, ctx: Context) -> dict[str, Any]:
     """Run tests, as ``canary run`` does: ``{"exit_code": N}`` (see :func:`run_result`)."""
-    options_for(request, "run")
+    start_run()
     check_run_paths(request.pathspec, ctx)
     return run_result(ctx, lambda: app_run(request))
 

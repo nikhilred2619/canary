@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 from ..util import logging
 
 if TYPE_CHECKING:
-    from ..config.argparsing import Parser
+    from .argparsing import Parser
 
 
 logger = logging.get_logger(__name__)
@@ -28,7 +28,7 @@ class CanarySubcommand:
       epilog: Epilog printed for ``canary my-subcommand --help``
       add_help: Whether to add subcommand to ``canary --help``
       group: Heading the subcommand is listed under in ``canary --help``; built-in
-        headings are in :data:`~_canary.config.argparsing.COMMAND_GROUPS`.  Ungrouped
+        headings are in :data:`~_canary.cli.argparsing.COMMAND_GROUPS`.  Ungrouped
         subcommands are listed under ``other commands``.
 
     """

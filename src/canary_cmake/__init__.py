@@ -6,10 +6,8 @@ import argparse
 import os
 from typing import Any
 
-from schema import Optional
-from schema import Schema
-
 import canary
+from _canary.resource_pool.modifiers import hyperthreads
 from _canary.util import cpu_count
 from _canary.util.query_data import load_query_data
 
@@ -88,7 +86,7 @@ def canary_addconfig(config: canary.Config):
 
 @canary.hookimpl
 def canary_configure(config: canary.Config):
-    config.set("run:timeout:ctest", 1500.0)
+    config.set("timeout:ctest", 1500.0)
 
 
 @canary.hookimpl(specname="canary_addoption")
@@ -161,7 +159,7 @@ def canary_resource_pool_fill(config: canary.Config) -> dict[str, Any] | None:
     # omit CPUs. Since this hook creates the base pool, provide the same default
     # CPU discovery used by Canary's local resource-pool creator.
     if "cpus" not in ctest_resources:
-        ht: bool = config.getoption("resource_pool_enable_hyperthreads", False)
+        ht = hyperthreads()
         cpus = int(var) if (var := os.getenv("CANARY_TESTING_CPUS")) else cpu_count(logical=ht)
         ctest_resources["cpus"] = [{"id": str(j), "slots": 1} for j in range(cpus)]
     return {
@@ -171,31 +169,31 @@ def canary_resource_pool_fill(config: canary.Config) -> dict[str, Any] | None:
     }
 
 
-cmake_schema = Schema(
-    {
-        Optional("project"): Optional(str),
-        Optional("type"): Optional(str),
-        Optional("date"): Optional(str),
-        Optional("build_directory"): Optional(str),
-        Optional("source_directory"): Optional(str),
-        Optional("compiler"): {
-            Optional("vendor"): Optional(str),
-            Optional("version"): Optional(str),
-            Optional("paths"): {
-                Optional("cc"): Optional(str),
-                Optional("cxx"): Optional(str),
-                Optional("fc"): Optional(str),
-                Optional("mpicc"): Optional(str),
-                Optional("mpicxx"): Optional(str),
-                Optional("mpifc"): Optional(str),
+_COMPILERS = ("cc", "cxx", "fc", "mpicc", "mpicxx", "mpifc")
+_STRING = {"type": "string"}
+
+cmake_schema = {
+    "type": "object",
+    "properties": {
+        "project": _STRING,
+        "type": _STRING,
+        "date": _STRING,
+        "build_directory": _STRING,
+        "source_directory": _STRING,
+        "compiler": {
+            "type": "object",
+            "properties": {
+                "vendor": _STRING,
+                "version": _STRING,
+                "paths": {
+                    "type": "object",
+                    "properties": dict.fromkeys(_COMPILERS, _STRING),
+                    "additionalProperties": False,
+                },
+                **dict.fromkeys(_COMPILERS, _STRING),
             },
-            Optional("cc"): Optional(str),
-            Optional("cxx"): Optional(str),
-            Optional("fc"): Optional(str),
-            Optional("mpicc"): Optional(str),
-            Optional("mpicxx"): Optional(str),
-            Optional("mpifc"): Optional(str),
+            "additionalProperties": False,
         },
     },
-    ignore_extra_keys=True,
-)
+    "additionalProperties": False,
+}

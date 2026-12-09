@@ -20,7 +20,6 @@ from .pathspec import resolve_scanpaths
 if TYPE_CHECKING:
     from ..core.jobspec import JobSpec
 
-GROUP = "test spec selection"
 logger = logging.get_logger(__name__)
 
 
@@ -34,33 +33,20 @@ class SelectionFilters:
 
     keywords: list[str] = field(
         default_factory=list,
-        flags=("-k",),
-        metavar="expression",
-        group=GROUP,
-        help="Restrict selection to tests matching expression. "
+        description="Restrict selection to tests matching expression. "
         "For example: `-k 'key1 and not key2'`.  The keyword ``:all:`` matches all tests",
     )
     owners: list[str] = field(
-        default_factory=list,
-        flags=("--owner",),
-        metavar="owner",
-        group=GROUP,
-        help="Restrict selection to tests owned by 'owner'",
+        default_factory=list, description="Restrict selection to tests owned by 'owner'"
     )
     parameter: str | None = field(
         default=None,
-        flags=("-p",),
-        metavar="expression",
-        group=GROUP,
-        help="Restrict selection to tests matching the parameter expression. "
+        description="Restrict selection to tests matching the parameter expression. "
         "For example: '-p cpus=8' or '-p cpus<8'",
     )
     regex: str | None = field(
         default=None,
-        flags=("--regex",),
-        metavar="regex",
-        group=GROUP,
-        help="Restrict selection to tests containing the regular expression regex in at "
+        description="Restrict selection to tests containing the regular expression regex in at "
         "least 1 of its file assets.  regex is a python regular expression, see "
         "https://docs.python.org/3/library/re.html",
     )
@@ -79,20 +65,11 @@ class SelectionFilters:
 class SelectOptions(SelectionFilters, CollectOptions):
     """The selection *tag*: specs collected from *pathspec*, or already in the workspace."""
 
-    tag: str = field(help="Name this selection 'tag'")
-    from_tag: str | None = field(
-        default=None,
-        flags=("--from",),
-        metavar="tag",
-        group=GROUP,
-        help="Select from this selection's tests",
-    )
+    tag: str = field(description="Name this selection 'tag'")
+    from_tag: str | None = field(default=None, description="Select from this selection's tests")
     from_root: list[str] = field(
         default_factory=list,
-        flags=("-r", "--from-root"),
-        metavar="root",
-        group=GROUP,
-        help="Restrict selection to tests whose source files are located under root",
+        description="Restrict selection to tests whose source files are located under root",
     )
 
     def __post_init__(self) -> None:

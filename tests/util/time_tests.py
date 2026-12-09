@@ -4,6 +4,7 @@
 
 import pytest
 
+from _canary.util.time import DurationError
 from _canary.util.time import hhmmss
 from _canary.util.time import pretty_seconds
 from _canary.util.time import time_in_seconds
@@ -68,3 +69,31 @@ def test_hhmmss_formats_sub_threshold_with_fractional_precision():
 def test_hhmmss_rejects_negative_durations():
     with pytest.raises(ValueError, match="nonnegative duration"):
         hhmmss(-1)
+
+
+@pytest.mark.parametrize(
+    "text,seconds",
+    [
+        ("1:30", 90.0),
+        ("01:30", 90.0),
+        ("1:30.5", 90.5),
+        ("-1:30", -90.0),
+        ("90:00", 5400.0),
+        ("1:30:00", 5400.0),
+        ("100:00:00", 360000.0),
+    ],
+)
+def test_clock_forms_are_minutes_and_seconds_or_hours_minutes_and_seconds(text, seconds):
+    assert time_in_seconds(text) == seconds
+
+
+def test_units_may_be_separated_only_by_whitespace():
+    assert time_in_seconds("1h 30m") == 5400.0
+
+
+@pytest.mark.parametrize("text", ["30m,run=2h", "1h junk 2m", "1h,30m"])
+def test_text_between_units_is_an_error(text):
+    """Regression: '30m,run=2h' was read as 2h30m, so --timeout queue=30m,run=2h set the
+    queue timeout to 2h30m and dropped the run key."""
+    with pytest.raises(DurationError, match="Invalid duration"):
+        time_in_seconds(text)

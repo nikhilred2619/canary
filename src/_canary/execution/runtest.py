@@ -28,8 +28,8 @@ per-job hook sequence:
 * ``canary_runtest_finish``
 
 The module also provides the built-in per-job hook wrappers that call
-``Job.setup()``, ``Job.run()``, and ``Job.finish()``, plus console reporting
-hooks for short summaries, duration reporting, and the final session footer.
+``Job.setup()``, ``Job.run()``, and ``Job.finish()``.  The console reports at the end of
+a session are in :mod:`_canary.plugins.reporting`.
 
 Alternative execution backends, such as HPC or Flux integrations, may override
 the ``canary_runtests`` hook.  The default implementation is registered with
@@ -40,20 +40,18 @@ import dataclasses
 import datetime
 import functools
 import inspect
-import io
 import os
 import sys
 import threading
 import time
 import traceback
 from contextlib import contextmanager
+from contextlib import nullcontext
 from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import Any
 from typing import Callable
 from typing import Generator
-
-import rich
 
 from .. import config
 from ..core.job import Job
@@ -62,14 +60,11 @@ from ..events import get_event_bus
 from ..history import HistoryStore
 from ..plugins import canaryconf
 from ..plugins.hookspec import hookimpl
-from ..util import glyphs
 from ..util import logging
 from ..util.returncode import compute_returncode
-from ..util.time import hhmmss
 from .queue import ResourceQueue
 
 if TYPE_CHECKING:
-    from ..config.argparsing import Parser
     from .context import ExecutionContext
     from .queue_executor import ExecutionEvent
 
@@ -83,6 +78,10 @@ class Runner:
     jobs: list["Job"]
     session: str
     context: "ExecutionContext"
+    #: At most this many jobs at a time (``--workers``); ``None`` for the default.
+    workers: int | None = None
+    #: Stop after the first job that does not pass (``--fail-fast``).
+    fail_fast: bool = False
     _returncode: int = -20
     start: float = dataclasses.field(default=-1.0, init=False)
     finish: float = dataclasses.field(default=-1.0, init=False)
@@ -274,10 +273,14 @@ def default_runtests(runner: Runner) -> bool:
         logger.exception("Unable to create resource queue")
         raise
     executor = JobExecutor()
-    max_workers = config.getoption("workers") or -1
+    max_workers = runner.workers or -1
     logger.trace(f"default_runtests: local process pool, max_workers={max_workers}")
     with ResourceQueueExecutor(
-        queue, executor, max_workers=max_workers, event_bus=get_event_bus()
+        queue,
+        executor,
+        max_workers=max_workers,
+        event_bus=get_event_bus(),
+        fail_fast=runner.fail_fast,
     ) as ex:
         ex.add_listener(functools.partial(record_job_event, runner.context))
         ex.run()
@@ -333,46 +336,49 @@ class JobExecutor:
             # the workspace and calls case.setup(); it then chdirs into the
             # workspace so that all subsequent (user) hookimpls run with cwd
             # = case.workspace.dir.  JobExecutor restores the cwd afterwards.
+            set_up = False
             _pre_start_cwd = Path.cwd()
             try:
                 logger.debug("canary_runteststart: begin [%s]", job.id[:7])
                 pm.canary_runteststart(case=job)
                 logger.debug("canary_runteststart: end   [%s]", job.id[:7])
+                set_up = True
             except Exception as e:
                 mark_broken("Test setup", e)
-                return
             finally:
                 os.chdir(_pre_start_cwd)
 
-            # Actual test runtime begins here.
-            started_at = time.time()
-            job.timekeeper.start(at=started_at)
-            started = True
-            queue.put({"event": "job_started", "timestamp": started_at})
+            if set_up:
+                # Actual test runtime begins here.
+                started_at = time.time()
+                job.timekeeper.start(at=started_at)
+                started = True
+                queue.put({"event": "job_started", "timestamp": started_at})
 
-            try:
-                logger.debug("canary_runtest: begin [%s]", job.id[:7])
-                pm.canary_runtest(case=job)
-                logger.debug("canary_runtest: end   [%s]", job.id[:7])
-            except Exception as e:
-                # Job.run() normally catches user-test exceptions and sets status.
-                # If an exception escapes the hook layer, treat it as an execution
-                # infrastructure error unless the job already set a terminal status.
-                if job.status.is_unset():
-                    job.set_status(
-                        outcome="ERROR",
-                        reason=f"Test execution failed: {e.__class__.__name__}: {e}",
-                    )
-                return
-            finally:
-                stopped_at = time.time()
-                job.timekeeper.stop(at=stopped_at)
-                stopped = True
-                queue.put({"event": "job_stopped", "timestamp": stopped_at})
+                try:
+                    logger.debug("canary_runtest: begin [%s]", job.id[:7])
+                    pm.canary_runtest(case=job)
+                    logger.debug("canary_runtest: end   [%s]", job.id[:7])
+                except Exception as e:
+                    # Job.run() normally catches user-test exceptions and sets status.
+                    # If an exception escapes the hook layer, treat it as an execution
+                    # infrastructure error unless the job already set a terminal status.
+                    if job.status.is_unset():
+                        job.set_status(
+                            outcome="ERROR",
+                            reason=f"Test execution failed: {e.__class__.__name__}: {e}",
+                        )
+                finally:
+                    stopped_at = time.time()
+                    job.timekeeper.stop(at=stopped_at)
+                    stopped = True
+                    queue.put({"event": "job_stopped", "timestamp": stopped_at})
 
+            # Finish hooks run for every job whose setup was attempted, a broken or
+            # errored one too: they may clean up after setup or take mitigation steps.
             try:
                 logger.debug("canary_runtest_finish: begin [%s]", job.id[:7])
-                with job.workspace.enter():
+                with job.workspace.enter() if job.workspace.exists() else nullcontext():
                     pm.canary_runtest_finish(case=job)
                 logger.debug("canary_runtest_finish: end   [%s]", job.id[:7])
             except Exception as e:
@@ -380,7 +386,6 @@ class JobExecutor:
                 # still passes (PASS_WITH_ERRORS), and any other keeps its outcome.
                 # Either way the reason says what failed (see _record_finish_failure).
                 _record_finish_failure(job, e)
-                return
 
         finally:
             now = time.time()
@@ -500,113 +505,3 @@ def canary_runtest_rebaseline(case: "Job") -> None:
     ``canary_runtest`` delegates to :meth:`Job.run`.
     """
     case.do_baseline()
-
-
-@hookimpl
-def canary_addoption(parser: "Parser") -> None:
-    def add_group_argument(p: "Parser", *args: Any, **kwargs: Any):
-        p.add_argument(*args, group="output", command="run", **kwargs)
-
-    add_group_argument(
-        parser,
-        "--durations",
-        nargs="?",
-        type=int,
-        const=10,
-        metavar="N",
-        help="Show N slowest test durations (N<0 for all) [default: 10]",
-    )
-
-
-def print_session_summary(jobs: list["Job"], *, duration: float, returncode: int) -> None:
-    """Print the end-of-session console summary: slowest durations, then the results table.
-
-    At most 10 rows per status category are shown; an ellipsis row notes any remainder and
-    points to ``canary status``.  With ``--debug`` a one-line footer follows the table.
-    """
-    from rich import print as rprint
-
-    from .console import build_final_table
-
-    if N := config.getoption("durations"):
-        print_durations(list(jobs), N)
-    footer = _build_footer_text(jobs, duration=duration, returncode=returncode)
-    rprint(build_final_table(jobs, footer_text=footer))
-    if config.get("debug"):
-        print_footer(jobs, "Session done", duration=duration)
-
-
-def _build_footer_text(jobs: list["Job"], *, duration: float, returncode: int) -> str:
-    """Return a Rich-markup summary line for the session: totals + elapsed time."""
-    from ..core import status as _status
-
-    def sortkey(x: tuple[_status.Category, _status.Outcome]) -> tuple[int, _status.Outcome]:
-        n = 0 if x[0] == _status.Category.PASS else 2 if x[0] == _status.Category.FAIL else 1
-        return (n, x[1])
-
-    totals: dict[tuple[_status.Category, _status.Outcome], list["Job"]] = {}
-    for job in jobs:
-        key = (job.status.category, job.status.outcome)
-        totals.setdefault(key, []).append(job)
-
-    N = len(jobs)
-    parts = []
-    for category, outcome in sorted(totals, key=sortkey):
-        n = len(totals[(category, outcome)])
-        if n:
-            color = category.rich_color()
-            t = category if outcome == _status.Outcome.SUCCESS else outcome
-            parts.append(f"[{color}]{n} {t.name.lower()}[/{color}]")
-    elapsed = hhmmss(None if duration < 0 else duration)
-    s = f"[bold blue]{N} total[/bold blue]: " + ", ".join(parts)
-    return f"{s}\n[bold]Finished[/] session in {elapsed} with returncode {returncode}"
-
-
-def print_footer(jobs: list["Job"], title: str, *, duration: float) -> None:
-    """Return a short, high-level, summary of test results"""
-    from ..core import status
-
-    def sortkey(x: tuple[status.Category, status.Outcome]) -> tuple[int, status.Outcome]:
-        n = 0 if x[0] == status.Category.PASS else 2 if x[0] == status.Category.FAIL else 1
-        return (n, x[1])
-
-    totals: dict[tuple[status.Category, status.Outcome], list["Job"]] = {}
-    for job in jobs:
-        key = (job.status.category, job.status.outcome)
-        totals.setdefault(key, []).append(job)
-    N = len(jobs)
-    summary = [f"[bold blue]{N} total[/bold blue]:"]
-    for category, outcome in sorted(totals, key=sortkey):
-        n = len(totals[(category, outcome)])
-        if n:
-            color = category.rich_color()
-            t = category if outcome == status.Outcome.SUCCESS else outcome
-            summary.append(f"[{color}]{n} {t.name.lower()}[/{color}]")
-    kwds = {
-        "s": summary[0] + " " + ", ".join(summary[1:]),
-        "t": hhmmss(None if duration < 0 else duration),
-        "title": title,
-    }
-    logger.log(
-        logging.EMIT,
-        "[bold]%(title)s[/bold] -- %(s)s in [bold]%(t)s[/bold]" % kwds,
-        extra={"prefix": f"{glyphs.sparkles}{glyphs.sparkles} "},
-    )
-
-
-def print_durations(jobs: list["Job"], N: int) -> None:
-    jobs.sort(key=lambda x: x.timekeeper.duration())
-    ix = list(range(len(jobs)))
-    if N > 0:
-        ix = ix[-N:]
-    kwds = {"t": glyphs.turtle, "N": N}
-    fp = io.StringIO()
-    fp.write("%(t)s%(t)s Slowest %(N)d durations %(t)s%(t)s\n" % kwds)
-    for i in ix:
-        duration = jobs[i].timekeeper.duration()
-        if duration < 0:
-            continue
-        name = jobs[i].display_name(style="rich")
-        id = jobs[i].id[:7]
-        fp.write("  %6.2f   %s %s\n" % (duration, id, name))
-    rich.print(fp.getvalue().strip(), file=sys.stderr)

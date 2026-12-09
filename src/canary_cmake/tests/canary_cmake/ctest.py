@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: MIT
 
 import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -11,12 +12,14 @@ import canary
 from _canary.core.execspace import ExecutionSpace
 from _canary.core.job import Job
 from _canary.resource_pool import ResourcePool
+from _canary.testing import CanaryCommand
 from _canary.util.executable import Executable
 from _canary.util.filesystem import mkdirp
 from _canary.util.filesystem import set_executable
 from _canary.util.filesystem import touchp
 from _canary.util.filesystem import which
 from _canary.util.filesystem import working_dir
+from _canary.workspace.workspace import Workspace
 from canary_cmake.ctest import CTestTestGenerator
 from canary_cmake.ctest import setup_ctest
 
@@ -247,6 +250,51 @@ set_tests_properties(dbOnly dbWithFoo createDB setupUsers cleanupDB PROPERTIES R
         }
         assert set([_.spec.id for _ in cleanup_foo.dependencies]) == {foo_only.id, db_with_foo.id}
 
+        for spec in specs:
+            ids = [_.spec.id for _ in spec.dependencies]
+            assert len(ids) == len(set(ids)), f"{spec.name} has duplicate dependencies"
+        for cleanup in (tests_done, cleanup_db, cleanup_foo):
+            assert {_.when for _ in cleanup.dependencies} == {"always"}, cleanup.name
+        assert {_.when for _ in db_only.dependencies} == {"on_success"}
+
+
+@pytest.mark.skipif(which("cmake") is None, reason="cmake not on PATH")
+@pytest.mark.parametrize(
+    "setup,use,expected",
+    [
+        ("true", "false", {"fx_setup": "PASS", "fx_use": "FAIL", "fx_clean": "PASS"}),
+        ("false", "true", {"fx_setup": "FAIL", "fx_use": "NOTRUN", "fx_clean": "PASS"}),
+    ],
+    ids=["requirer-fails", "setup-fails"],
+)
+def test_fixture_cleanup_runs_whatever_its_upstreams_do(tmpdir, setup, use, expected):
+    with working_dir(tmpdir.strpath, create=True):
+        with open("CMakeLists.txt", "w") as fh:
+            fh.write(
+                f"""\
+cmake_minimum_required(VERSION 3.18)
+project(fx NONE)
+enable_testing()
+add_test(NAME fx_setup COMMAND {setup})
+add_test(NAME fx_use COMMAND {use})
+add_test(NAME fx_clean COMMAND true)
+set_tests_properties(fx_setup PROPERTIES FIXTURES_SETUP F)
+set_tests_properties(fx_use PROPERTIES FIXTURES_REQUIRED F)
+set_tests_properties(fx_clean PROPERTIES FIXTURES_CLEANUP F)
+"""
+            )
+        with working_dir("build", create=True):
+            subprocess.run(["cmake", ".."], check=True, capture_output=True)
+        with working_dir("work", create=True):
+            assert CanaryCommand("init")(".").returncode == 0
+            cp = CanaryCommand("run")("../build", check=False)
+            assert cp.returncode != 0
+            rows = Workspace.load().db.connection.execute(
+                "SELECT spec_name, status_category FROM results"
+            )
+            outcomes = dict(rows.fetchall())
+        assert outcomes == expected
+
 
 class Hook:
     def __init__(self, pool):
@@ -317,3 +365,63 @@ set_tests_properties(test1 PROPERTIES RESOURCE_GROUPS "2,gpus:2;gpus:4,gpus:1,cr
             assert job.variables["CTEST_RESOURCE_GROUP_1_GPUS"] == "id:2,slots:2"
             assert job.variables["CTEST_RESOURCE_GROUP_2_GPUS"] == "id:1,slots:4;id:3,slots:1"
             assert job.variables["CTEST_RESOURCE_GROUP_2_CRYPTO_CHIPS"] == "id:card0,slots:2"
+
+
+def test_resource_group_vars_report_each_groups_slots():
+    from types import SimpleNamespace
+
+    from canary_cmake.ctest import resource_groups_vars
+
+    groups = [[{"type": "gpus", "slots": 2}], [{"type": "gpus", "slots": 2}]]
+    job = SimpleNamespace(
+        spec=SimpleNamespace(attributes={"resource_groups": groups}),
+        resources={"gpus": [{"id": "0", "slots": 4}]},
+    )
+    variables = resource_groups_vars(job)  # ty: ignore[invalid-argument-type]
+    assert variables["CTEST_RESOURCE_GROUP_0_GPUS"] == "id:0,slots:2"
+    assert variables["CTEST_RESOURCE_GROUP_1_GPUS"] == "id:0,slots:2"
+
+
+@pytest.mark.skipif(which("cmake") is None, reason="cmake not on PATH")
+def test_ctest_tests_run_and_report_as_in_ctest(tmpdir):
+    with working_dir(tmpdir.strpath, create=True):
+        with open("CMakeLists.txt", "w") as fh:
+            fh.write(
+                """\
+cmake_minimum_required(VERSION 3.18)
+project(p NONE)
+enable_testing()
+add_test(NAME ok COMMAND true)
+add_test(NAME no_exe COMMAND /nonexistent/exe)
+add_test(NAME dep_on_undefined COMMAND true)
+set_tests_properties(dep_on_undefined PROPERTIES DEPENDS no_such_test)
+add_test(NAME sub/dir COMMAND true)
+add_test(NAME after_sub COMMAND true)
+set_tests_properties(after_sub PROPERTIES DEPENDS sub/dir)
+add_test(NAME skip_and_pass COMMAND sh -c "echo GOOD; exit 77")
+set_tests_properties(skip_and_pass PROPERTIES SKIP_RETURN_CODE 77 PASS_REGULAR_EXPRESSION GOOD)
+add_test(NAME fails COMMAND false)
+add_test(NAME after_fails COMMAND true)
+set_tests_properties(after_fails PROPERTIES DEPENDS fails)
+"""
+            )
+        with working_dir("build", create=True):
+            subprocess.run(["cmake", ".."], check=True, capture_output=True)
+        with working_dir("work", create=True):
+            assert CanaryCommand("init")(".").returncode == 0
+            cp = CanaryCommand("run")("../build", check=False)
+            rows = Workspace.load().db.connection.execute(
+                "SELECT spec_name, status_outcome FROM results"
+            )
+            outcomes = dict(rows.fetchall())
+    assert cp.returncode != 0
+    assert outcomes == {
+        "ok": "SUCCESS",
+        "no_exe": "INVALID",
+        "dep_on_undefined": "SUCCESS",
+        "sub_dir": "SUCCESS",
+        "after_sub": "SUCCESS",
+        "skip_and_pass": "SKIPPED",
+        "fails": "FAILED",
+        "after_fails": "SUCCESS",
+    }

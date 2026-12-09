@@ -8,12 +8,13 @@ import argparse
 import os
 from typing import TYPE_CHECKING
 
+from .. import config
 from ..plugins.hookspec import hookimpl
 from ..util.editor import editor
 from .base import CanarySubcommand
 
 if TYPE_CHECKING:
-    from ..config.argparsing import Parser
+    from .argparsing import Parser
 
 
 @hookimpl
@@ -38,7 +39,7 @@ class Edit(CanarySubcommand):
         if file is None:
             print(f"{args.testspec}: no matching generator or job found in {os.getcwd()}")
             return 1
-        editor(file)
+        editor(file, debug=bool(config.get("debug")))
         return 0
 
 

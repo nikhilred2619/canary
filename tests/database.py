@@ -283,13 +283,20 @@ def test_reconcile_running_jobs_noop_when_all_terminal(db: WorkspaceDatabase, ma
 # -----------------------------------------------------------------------------
 
 
-def test_select_from_view_glob(db: WorkspaceDatabase, make_random_specs: MakeRandomSpecs):
-    specs = make_random_specs(db.path.parent, count=5)
-    db.put_specs(specs)
-    # assume views look like "foo/bar/test.py"
-    prefix = specs[0].file.parent.parent.as_posix() + "/%"
-    ids = db.select_from_view([prefix])
-    assert isinstance(ids, list)
+def test_select_from_view_glob(db: WorkspaceDatabase):
+    from _canary.core.jobspec import JobSpec
+
+    root = db.path.parent
+    a = JobSpec(file_root=root, file_path=Path("foo/a_b/test.py"), family="a", id="a" * 64)
+    b = JobSpec(file_root=root, file_path=Path("foo/axb/test.py"), family="b", id="b" * 64)
+    c = JobSpec(file_root=root, file_path=Path("bar/test.py"), family="c", id="c" * 64)
+    db.put_specs([a, b, c])
+
+    assert sorted(db.select_from_view(["foo/%"])) == [a.id, b.id]
+    # The _ in "a_b" is literal: the glob does not also match "axb".
+    assert db.select_from_view([f"{a.exec_path.parent.as_posix()}/%"]) == [a.id]
+    assert sorted(db.select_from_view(["foo/a_b/%", "bar/%"])) == [a.id, c.id]
+    assert db.select_from_view(["baz/%"]) == []
 
 
 def test_select_from_view_escapes_like_wildcards(db: WorkspaceDatabase):

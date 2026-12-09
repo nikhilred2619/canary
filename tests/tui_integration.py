@@ -119,6 +119,13 @@ def test_tui_run_once_is_noninteractive_and_returns_zero(tmp_path):
     assert rc == 0
 
 
+def test_tui_launches_from_python_without_the_command_line(tmp_path, monkeypatch):
+    _make_workspace(tmp_path)
+    monkeypatch.chdir(tmp_path.parent)
+    with canary.config.override():
+        assert tui.launch(canary.app.BootstrapOptions(cwd=str(tmp_path)), once=True) == 0
+
+
 def test_public_app_exposes_query_surface():
     for name in ("list_jobs", "job_history", "workspace_summary"):
         assert hasattr(canary.app, name)
@@ -169,6 +176,48 @@ def test_model_open_selected_log_enters_log_mode(tmp_path):
     assert model.state.mode == "log"
     assert model.state.log_lines  # never empty -- falls back to a placeholder
     assert model.state.selected is not None
+
+
+def test_job_log_of_a_job_that_never_ran_is_empty(tmp_path):
+    (tmp_path / "basic.pyt").write_text(PYT_BODY)
+    with working_dir(str(tmp_path)), canary.config.override():
+        assert CanaryCommand("init")(".").returncode == 0
+        model = tui.ExplorerModel()
+        ok, message = model.load(["basic.pyt"])
+        assert ok, message
+        assert {job["status"] for job in model.state.jobs} == {"NOTRUN"}
+        model.open_selected_log()
+    assert model.state.mode == "log"
+    assert model.state.log_lines == ["(no output)"]
+
+
+def test_job_log_replaces_bytes_that_are_not_utf8(tmp_path):
+    (tmp_path / "binary.pyt").write_text(
+        "import sys\n"
+        "if __name__ == '__main__':\n"
+        "    sys.stdout.buffer.write(b'before \\xff\\xfe after\\n')\n"
+    )
+    with working_dir(str(tmp_path)):
+        assert CanaryCommand("run", in_process=True)("-w", ".").returncode == 0
+    with working_dir(str(tmp_path)), canary.config.override():
+        [job] = views.list_job_views()
+        text = queries.job_log(job["id"])
+    assert "before \ufffd\ufffd after" in text
+
+
+def test_model_open_selected_log_reports_a_failed_read_as_a_notice(tmp_path):
+    _make_workspace(tmp_path)
+    with working_dir(str(tmp_path)), canary.config.override():
+        model = tui.ExplorerModel()
+        model.refresh()
+
+        def unreadable(spec_id):
+            raise OSError("disk gone")
+
+        model.fetch_log = unreadable  # type: ignore[method-assign]
+        model.open_selected_log()
+    assert model.state.mode != "log"
+    assert "disk gone" in model.state.notice
 
 
 def test_model_open_selected_log_escapes_markup_in_title(tmp_path):

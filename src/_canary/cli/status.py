@@ -21,7 +21,7 @@ from .base import CanarySubcommand
 if TYPE_CHECKING:
     from rich.table import Table
 
-    from ..config.argparsing import Parser
+    from .argparsing import Parser
 
 logger = logging.get_logger(__name__)
 
@@ -136,13 +136,16 @@ class Status(CanarySubcommand):
             help="Show only failed/not-pass jobs (always uses the failures filter, even for small runs)",
         )
         parser.add_argument(
-            "specs", nargs=argparse.REMAINDER, help="Show status history for these specific specs"
+            "specs",
+            nargs=argparse.REMAINDER,
+            help="Show the result history of these jobs (id prefixes or names)",
         )
 
     def execute(self, args: "argparse.Namespace") -> int:
         """Load workspace results and print the status table or JSON output, returning 0."""
         from rich.console import Console
 
+        from .. import config
         from .. import tui
         from ..stop import StopExecution
         from ..util.pager import page_rich
@@ -167,21 +170,12 @@ class Status(CanarySubcommand):
         all_rows = sorted(results.values(), key=sortkey)
         total = len(all_rows)
         show_all: bool = getattr(args, "show_all", False)
-        show_failed_only: bool = getattr(args, "show_failed_only", False)
         user_cols: str | None = args.format_cols  # None means "use smart default"
-
-        # Determine which rows to show in the detail table.
-        if show_failed_only:
-            # Explicit --failed: always failures-only.
-            detail_rows = filter_by_status(all_rows, args.report_chars)
-            cols = user_cols or _DEFAULT_COLS_FULL
-        elif show_all or total <= _AUTO_EXPAND_THRESHOLD:
-            # --all flag or small run: show every row with concise columns.
-            detail_rows = filter_by_status(all_rows, "A")
+        shown = _shown_statuses(args, total)
+        detail_rows = filter_by_status(all_rows, shown)
+        if shown == "A":
             cols = user_cols or _DEFAULT_COLS_CONCISE
         else:
-            # Large run default: failures/diffs/timeouts/not-run/skipped only.
-            detail_rows = filter_by_status(all_rows, args.report_chars)
             cols = user_cols or _DEFAULT_COLS_FULL
 
         # Inject the resolved column choice so get_status_table_from_rows picks it up.
@@ -200,7 +194,7 @@ class Status(CanarySubcommand):
             return 0
 
         table = self.get_status_table_from_rows(detail_rows, args)
-        page_rich(console, table, table.row_count)
+        page_rich(console, table, table.row_count, no_pager=config.get("no_pager"))
         console.print(summary_line)
 
         show_failure_summary = (
@@ -221,7 +215,8 @@ class Status(CanarySubcommand):
         from ..app.query_helpers import row_to_job_entry
         from ..workspace.workspace import Workspace
 
-        rows = filter_by_status(sorted(results.values(), key=sortkey), args.report_chars)
+        rows = sorted(results.values(), key=sortkey)
+        rows = filter_by_status(rows, _shown_statuses(args, len(rows)))
         workspace = Workspace.load()
         out = [row_to_job_entry(workspace, row, details=False) for row in rows]
         if not getattr(args, "full_ids", False):
@@ -268,7 +263,8 @@ class Status(CanarySubcommand):
         return table
 
     def print_spec_status_history(self, ids: list[str], args: "argparse.Namespace") -> None:
-        """Print the full history of results across sessions for each spec ID in *ids*."""
+        """Print the history of results across sessions of each job *ids* names (an id
+        prefix or a name, as for ``canary log``)."""
         from rich import box
         from rich.console import Console
         from rich.table import Table
@@ -278,9 +274,12 @@ class Status(CanarySubcommand):
         table = Table(expand=False, box=box.SQUARE)
         for col in ["Name", "ID", "Session", "Exit Code", "Duration", "Status", "Details"]:
             table.add_column(col)
-        db = Workspace.load().db
-        for id in ids:
-            results = db.get_result_history(id)
+        from ..app.query_helpers import resolve_job_id
+
+        workspace = Workspace.load()
+        db = workspace.db
+        for arg in ids:
+            results = db.get_result_history(resolve_job_id(workspace, arg))
             for entry in results:
                 row: list[str] = []
                 row.append(entry["spec_name"])
@@ -294,6 +293,16 @@ class Status(CanarySubcommand):
                 table.add_row(*row)
         console = Console()
         console.print(table)
+
+
+def _shown_statuses(args: "argparse.Namespace", total: int) -> str:
+    """The ``-r`` characters of the jobs to list: those of ``-r`` if given or with
+    ``--failed``, else every job with ``--all`` or in a small run, else the default's."""
+    if getattr(args, "show_failed_only", False) or getattr(args, "report_chars_given", False):
+        return args.report_chars
+    if getattr(args, "show_all", False) or total <= _AUTO_EXPAND_THRESHOLD:
+        return "A"
+    return args.report_chars
 
 
 def sortkey(row: dict) -> tuple:
@@ -453,6 +462,7 @@ class ReportCharAction(argparse.Action):
             if value not in self.chars:
                 parser.error(f"Invalid report char {value!r}, choose any from {self.chars!r}")
         setattr(namespace, self.dest, values)
+        namespace.report_chars_given = True
 
 
 class StatusFormatAction(argparse.Action):

@@ -27,7 +27,7 @@ def archive_only_help() -> str:
 
 
 if TYPE_CHECKING:
-    from ..config.argparsing import Parser
+    from .argparsing import Parser
 
 
 @hookimpl

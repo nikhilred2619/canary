@@ -20,8 +20,8 @@ from ..util import logging
 from .base import CanarySubcommand
 
 if TYPE_CHECKING:
-    from ..config.argparsing import Parser
     from ..config.config import Config
+    from .argparsing import Parser
 
 logger = logging.get_logger(__name__)
 
@@ -78,7 +78,7 @@ class ServerCommand(CanarySubcommand):
             if not args.accept_single_user:
                 logger.warning(SINGLE_USER_WARNING)
                 return 1
-            root = _start_root(args)
+            root = server.workspace_root(os.getcwd(), wipe=args.wipe)
             for target in dict.fromkeys(args.skills):
                 _install_agent_files(target, root.parent)
             server.Server(root).run()
@@ -109,28 +109,28 @@ canary server is a beta capability, for single-user use only.
 
 @hookimpl
 def canary_addconfig(config: "Config") -> None:
-    from schema import And
-    from schema import Optional
-    from schema import Or
-    from schema import Schema
-
     from ..api.auth import SCOPES
-    from ..config.schemas import positive_int
 
-    config.add_section(
-        name="server",
-        schema=Schema(
-            {
-                Optional("retain_days"): positive_int,
-                Optional("read_workers"): positive_int,
-                Optional("read_timeout"): positive_int,
-                Optional("allowed_roots"): {str: str},
-                Optional("env_deny"): [str],
-                Optional("env_allow"): [str],
-                Optional("principals"): {Or(str, int): [And(str, lambda s: s in SCOPES)]},
-            }
-        ),
-    )
+    positive_int = {"type": "integer", "minimum": 1}
+    strings = {"type": "array", "items": {"type": "string"}}
+    schema = {
+        "type": "object",
+        "properties": {
+            "retain_days": positive_int,
+            "read_workers": positive_int,
+            "read_timeout": positive_int,
+            "allowed_roots": {"type": "object", "additionalProperties": {"type": "string"}},
+            "env_deny": strings,
+            "env_allow": strings,
+            # A principal is a user name or, as YAML reads a number, a uid.
+            "principals": {
+                "type": "object",
+                "additionalProperties": {"type": "array", "items": {"enum": list(SCOPES)}},
+            },
+        },
+        "additionalProperties": False,
+    }
+    config.add_section(name="server", schema=schema)
 
 
 @hookimpl
@@ -150,33 +150,6 @@ def canary_skills() -> dict | None:
     from ..util.query_data import load_query_data
 
     return load_query_data("canary.data", "server-skills.json")
-
-
-def _start_root(args: argparse.Namespace):
-    """The workspace ``server start`` serves, created (or, with ``-w``, recreated) if needed.
-
-    Like ``canary run``: the workspace found from here is used, or one is created here;
-    ``-w`` removes only the workspace located exactly here (never an enclosing one) and
-    creates a fresh one -- but never one a live server owns.
-    """
-    from ..workspace.workspace import NotAWorkspaceError
-    from ..workspace.workspace import Workspace
-
-    where = os.getcwd()
-    if getattr(args, "wipe", False):
-        existing = Workspace.workspace_at(where)
-        if existing is None and (anchor := Workspace.find_anchor(start=where)) is not None:
-            raise ValueError(
-                f"-w: {where} is inside the workspace at {anchor}, which will not be wiped "
-                f"implicitly.  Run from {anchor} or use 'canary rm {anchor}' first."
-            )
-        Workspace.detach(where)
-        return Workspace.create(path=where).root
-    try:
-        return Workspace.load(start=where).root
-    except NotAWorkspaceError:
-        logger.info(f"[bold]Creating[/] a canary workspace in {os.path.abspath(where)}")
-        return Workspace.create(path=where).root
 
 
 def _install_agent_files(target: str, where: Path) -> None:

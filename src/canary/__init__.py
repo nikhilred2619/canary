@@ -12,12 +12,10 @@ import argparse
 import atexit
 from pathlib import Path
 
-import schema
-
 import _canary.config as config
 import _canary.core.status as status
 import canary_pyt.enums as enums
-from _canary.config.argparsing import Parser
+from _canary.cli.argparsing import Parser
 from _canary.config.config import Config
 from _canary.core.error import TestDiffed
 from _canary.core.error import TestFailed
@@ -80,7 +78,6 @@ TestCase = Job
 # in every test subprocess that does `import canary`.
 
 __all__ = [
-    "schema",
     "Generator",
     "Collector",
     "app",

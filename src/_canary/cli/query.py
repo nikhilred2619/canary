@@ -23,10 +23,10 @@ db schema                Emit workspace database DDL as JSON
 db stats                 Emit per-outcome counts and session summary
 db "<SQL>"               Execute a read-only SQL query, return JSON rows
 
-The built-in subcommands (job, session, sessions, jobs, db) are implemented as
-``@hookimpl(trylast=True, specname="canary_query_execute")`` functions in
-``_canary.plugins.hooks``.  Extension subcommands are registered via the
-``canary_query_subcommand`` hook and dispatched via ``canary_query_execute``.
+The built-in subcommands are run by this module's ``canary_query_execute``
+(``trylast``).  Extension subcommands are registered via the
+``canary_query_subcommand`` hook and dispatched via ``canary_query_execute``, which
+reaches the extensions first.
 
 Common flags
 ------------
@@ -72,8 +72,8 @@ from .learn import execute_capabilities_query
 from .learn import execute_skills_query
 
 if TYPE_CHECKING:
-    from ..config.argparsing import Parser
     from ..workspace.workspace import Workspace
+    from .argparsing import Parser
 
 
 # ---------------------------------------------------------------------------
@@ -84,6 +84,23 @@ if TYPE_CHECKING:
 @hookimpl
 def canary_addcommand(parser: "Parser") -> None:
     parser.add_command(Query())
+
+
+@hookimpl(trylast=True)
+def canary_query_execute(args: argparse.Namespace) -> int | None:
+    """Run a built-in ``canary query`` subcommand; ``None`` for an extension's."""
+    builtin = {
+        "job": _exec_job,
+        "session": _exec_session,
+        "sessions": _exec_sessions,
+        "db": _exec_db,
+        "jobs": _exec_jobs,
+        "failures": _exec_failures,
+        "compare": _exec_compare,
+    }
+    if run := builtin.get(getattr(args, "query_subcmd", None)):
+        return run(args)
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -583,12 +600,8 @@ def _warn_if_superseded(workspace: "Workspace", jobid: str) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Built-in canary_query_execute implementations
-# (registered in _canary.plugins.hooks with @hookimpl trylast=True)
+# Built-in subcommands, run by canary_query_execute
 # ---------------------------------------------------------------------------
-# The implementations live in _canary/hooks.py so that they follow the
-# established pattern for built-in hook implementations and canary_query_execute
-# is a fully open extension point with no special-casing in Query.execute.
 
 
 def _exec_job(args: argparse.Namespace) -> int:

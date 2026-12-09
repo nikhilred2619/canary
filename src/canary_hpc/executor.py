@@ -47,7 +47,7 @@ class CanaryHPCExecutor:
         )
         f = workspace.logs_dir / f"canary.{self.batch[:7]}.log"
         canary.logging.add_handler(canary.logging.json_file_handler(f))
-        return run_batch(self.jobs, self.session, workspace)
+        return run_batch(self.jobs, self.session, workspace, workers=args.workers)
 
     @staticmethod
     def setup_parser(parser: canary.Parser) -> None:

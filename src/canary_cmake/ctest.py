@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
+import copy
 import io
 import json
 import os
@@ -11,11 +12,10 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-import schema
-
 import canary
 from _canary.core.status import Status
 from _canary.generation.generator import AbstractTestGenerator
+from _canary.util.schema import validate
 
 warning_cache: set[str] = set()
 
@@ -52,19 +52,31 @@ class CTestTestGenerator(AbstractTestGenerator):
         irs: list[canary.JobSpecIR] = []
         realpath = os.path.realpath
 
-        for family, details in tests.items():
+        families = {name: safe_family(name) for name in tests}
+        for name, details in tests.items():
             path = os.path.relpath(details["ctestfile"], self.root)
             if not os.path.exists(os.path.join(self.root, path)):
                 path = os.path.relpath(realpath(details["ctestfile"]), realpath(self.root))
 
+            if depends := details.get("depends"):
+                # ctest ignores DEPENDS entries that name no test, e.g. a test only
+                # defined for some configurations.
+                if missing := [d for d in depends if d not in families]:
+                    logger.warning(
+                        f"ctest test {name!r}: ignoring DEPENDS on undefined test(s) "
+                        f"{', '.join(map(repr, missing))}"
+                    )
+                details["depends"] = [families[d] for d in depends if d in families]
+
             ir = create_ir(
                 file_root=self.root,
                 file_path=path,
-                family=family,
+                family=families[name],
                 ctestfile=details.pop("ctestfile"),
                 command=details.pop("command"),
                 **details,
             )
+            ir.attributes["ctest_name"] = name
             irs.append(ir)
 
         resolved = self.resolve_inter_dependencies(irs)
@@ -119,18 +131,30 @@ class CTestTestGenerator(AbstractTestGenerator):
             for fixture_name in spec.attributes["fixtures"]["cleanup"]:
                 cleanup_fixtures.setdefault(fixture_name, []).append(spec)
 
+        def depend(spec: "canary.JobSpec", upstream: "canary.JobSpec", when: str) -> None:
+            # ctest's JSON usually lists fixture tests in DEPENDS already, which only orders
+            # tests; give that edge the fixture's semantics rather than adding a second one.
+            edge = next((d for d in spec.dependencies if d.spec == upstream), None)
+            if edge is None:
+                spec.dependencies.append(SpecDependency(spec=upstream, when=when))
+            else:
+                edge.when = when
+
+        # ctest skips a test whose fixture setup failed, and runs a fixture's cleanup tests
+        # after its setup and requiring tests whether or not those pass.
+        required_by: dict[str, list[canary.JobSpec]] = {}
         for spec in specs:
             for fixture_name in spec.attributes["fixtures"]["required"]:
-                if fixture_name in setup_fixtures:
-                    for fixture in setup_fixtures[fixture_name]:
-                        if fixture not in [_.spec for _ in spec.dependencies]:
-                            dep = SpecDependency(spec=fixture, when="on_success")
-                            spec.dependencies.append(dep)
-                if fixture_name in cleanup_fixtures:
-                    for fixture in cleanup_fixtures[fixture_name]:
-                        if spec not in [_.spec for _ in spec.dependencies]:
-                            dep = SpecDependency(spec=spec, when="on_success")
-                            fixture.dependencies.append(dep)
+                required_by.setdefault(fixture_name, []).append(spec)
+                for fixture in setup_fixtures.get(fixture_name, []):
+                    depend(spec, fixture, "on_success")
+
+        for fixture_name, cleanups in cleanup_fixtures.items():
+            upstream = setup_fixtures.get(fixture_name, []) + required_by.get(fixture_name, [])
+            for cleanup in cleanups:
+                for spec in upstream:
+                    if spec is not cleanup:
+                        depend(cleanup, spec, "always")
 
     def resolve_inter_dependencies(self, irs: list["canary.JobSpecIR"]) -> list["canary.JobSpec"]:
         from _canary.generation.generate import resolve
@@ -139,12 +163,20 @@ class CTestTestGenerator(AbstractTestGenerator):
         return resolved
 
 
+def safe_family(name: str) -> str:
+    """*name* usable as a canary test name: ctest allows '/' and '\\', which canary uses for paths."""
+    family = name.replace("/", "_").replace("\\", "_")
+    if family != name:
+        logger.warning(f"ctest test {name!r} is named {family!r} in canary")
+    return family
+
+
 def create_ir(
     *,
     file_root: str,
     file_path: str,
     family: str,
-    command: list[str],
+    command: list[str] | None,
     ctestfile: str,
     attached_files: list[str] | None = None,
     attached_files_on_fail: list[str] | None = None,
@@ -196,20 +228,24 @@ def create_ir(
     sh = canary.filesystem.which("sh", required=True)
     exec_dir = attributes["binary_dir"] if working_directory is None else working_directory
     exec_dir = os.path.abspath(exec_dir)
-    kwargs["command"] = [sh, "-c", f"cd {shlex.quote(exec_dir)} && exec {shlex.join(command)}"]
+    if command is None:
+        message = shlex.quote(f"Unable to find executable for ctest test {family!r}")
+        kwargs["command"] = [sh, "-c", f"echo {message} >&2; exit 1"]
+    else:
+        kwargs["command"] = [sh, "-c", f"cd {shlex.quote(exec_dir)} && exec {shlex.join(command)}"]
     attributes["ctest_command"] = command
     attributes["ctest_exec_dir"] = exec_dir
 
     if processors is not None:
         kwargs.setdefault("parameters", {})["cpus"] = processors
-    elif np := parse_np(command):
+    elif command and (np := parse_np(command)):
         kwargs.setdefault("parameters", {})["cpus"] = np
     else:
         kwargs.setdefault("meta_parameters", {})["cpus"] = 1
     if depends:
         deps = kwargs.setdefault("dependencies", [])
         for d in depends:
-            deps.append(canary.DependencySelector(pattern=d, expects="+", when="on_success"))
+            deps.append(canary.DependencySelector(pattern=d, expects="+", when="always"))
     if environment is not None:
         kwargs.setdefault("environment", {}).update(environment)
     if environment_modification is not None:
@@ -254,7 +290,7 @@ def create_ir(
     elif t := kwds.get("timeout_property"):
         kwargs["timeout"] = float(t)
     else:
-        kwargs["timeout"] = canary.config.get("run:timeout:ctest", 1500.0)
+        kwargs["timeout"] = canary.config.get("timeout:ctest", 1500.0)
 
     attributes["pass_regular_expression"] = pass_regular_expression
     attributes["fail_regular_expression"] = fail_regular_expression
@@ -396,7 +432,7 @@ def resource_groups_vars(job: canary.Job) -> dict[str, str]:
                     id = inst["id"]
                     if id.startswith(("NVIDIA:", "AMD:")):
                         id = id.split(":")[1]
-                    spec.append(f"id:{id},slots:{inst['slots']}")
+                    spec.append(f"id:{id},slots:{slots}")
                     inst["slots"] = inst["slots"] - slots
                     break
             else:
@@ -416,6 +452,16 @@ def finish_ctest(job: "canary.Job") -> None:
     elif job.status.is_timeout():
         return
 
+    if job.spec.attributes.get("ctest_command") is None:
+        job.set_status(outcome="INVALID", reason="CMake could not find the test's executable")
+        return
+
+    # ctest checks the skip code before any regular expression or WILL_FAIL.
+    skip_return_code = job.spec.attributes.get("skip_return_code")
+    if skip_return_code is not None and job.status.has_code(skip_return_code):
+        job.status = Status.SKIPPED(f"Return code={skip_return_code!r}")
+        return
+
     if pass_regular_expression := job.spec.attributes.get("pass_regular_expression"):
         for regex in pass_regular_expression:
             if re.search(regex, output, re.MULTILINE):
@@ -426,10 +472,6 @@ def finish_ctest(job: "canary.Job") -> None:
             job.status = Status.FAILED(
                 reason=f"Regular expressions {regex} not found in {job.stdout}"
             )
-
-    if skip_return_code := job.spec.attributes.get("skip_return_code"):
-        if job.status.has_code(skip_return_code):
-            job.status = Status.SKIPPED(f"Return code={skip_return_code!r}")
 
     if skip_regular_expression := job.attributes.get("skip_regular_expression"):
         for regex in skip_regular_expression:
@@ -554,12 +596,16 @@ def load(file: str) -> dict[str, Any]:
         nodes = payload["backtraceGraph"]["nodes"]
         files = payload["backtraceGraph"]["files"]
         for test in payload["tests"]:
-            if "command" not in test:
-                # this test does not define a command
-                continue
             t = tests.setdefault(test["name"], {})
             t["properties"] = test["properties"]
-            t["command"] = test["command"]
+            # CMake leaves the command out when it could not find the executable at
+            # configure time; ctest reports such a test as "Not Run".
+            t["command"] = test.get("command")
+            if t["command"] is None:
+                logger.warning(
+                    f"ctest test {test['name']!r} has no command: CMake could not find its "
+                    "executable.  It is reported as INVALID, as ctest reports it Not Run"
+                )
             t["file"] = os.path.abspath(file)
 
             # Determine where this test is defined
@@ -680,16 +726,47 @@ def read_resource_specs(file: str) -> dict:
 
 
 def validate_resource_specs(resource_specs: dict) -> dict:
-    resource_spec_schema = schema.Schema(
-        {
-            "local": {
-                str: [
-                    {
-                        "id": schema.Use(str),
-                        schema.Optional("slots", default=1): schema.Or(int, float),  # type: ignore
-                    }
-                ]
-            }
-        }
-    )
-    return resource_spec_schema.validate(resource_specs)
+    """Validate a resource spec file and return it with ``local`` as ``{type: [resource]}``.
+
+    CTest's format (version 1.0) gives ``local`` as a list of resource sets; the resources
+    of every set are merged.  Canary also reads its older form, where ``local`` is a single
+    ``{type: [resource]}`` mapping.
+    """
+    resource = {
+        "type": "object",
+        "properties": {
+            "id": {"type": ["string", "integer"]},
+            "slots": {"type": "number", "default": 1},
+        },
+        "required": ["id"],
+        "additionalProperties": False,
+    }
+    resource_set = {"type": "object", "additionalProperties": {"type": "array", "items": resource}}
+    resource_spec_schema = {
+        "type": "object",
+        "properties": {
+            "version": {
+                "type": "object",
+                "properties": {"major": {"type": "integer"}, "minor": {"type": "integer"}},
+                "required": ["major", "minor"],
+                "additionalProperties": False,
+            },
+            "local": {"anyOf": [{"type": "array", "items": resource_set}, resource_set]},
+        },
+        "required": ["local"],
+        "additionalProperties": False,
+    }
+    validate(resource_specs, resource_spec_schema)
+    data = copy.deepcopy(resource_specs)
+    for resources in data["local"] if isinstance(data["local"], list) else [data["local"]]:
+        for items in resources.values():
+            for item in items:
+                item["id"] = str(item["id"])
+                item.setdefault("slots", 1)
+    if isinstance(data["local"], list):
+        merged: dict[str, list] = {}
+        for resources in data["local"]:
+            for type, items in resources.items():
+                merged.setdefault(type, []).extend(items)
+        data["local"] = merged
+    return data

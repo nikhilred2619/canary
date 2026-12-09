@@ -94,7 +94,7 @@ nitpick_ignore_regex = [
         "py:func",
         r"(_canary\.(app\.(pathspec\.classify_pathspec|run\.run|run_in_subprocess)|core\.job\.find_cache_dir)|"
         r"_migrate_results_table|_resolve_dependencies_serial|canary\.Config\.getoption|canary_runtest_rebaseline|"
-        r"classify_pathspec|config\.argparsing\.Parser\.add_(argument|command)|Collector\.add_(generator|skip_dirs)|"
+        r"classify_pathspec|cli\.argparsing\.Parser\.add_(argument|command)|Collector\.add_(generator|skip_dirs)|"
         r"get_(category|default_outcome|event_bus|possible_outcomes)|resolve|run)",
     ),
     (
@@ -276,7 +276,7 @@ def ensure_command_reference() -> None:
     Generates command reference pages if they don't exist, or if
     CANARY_DOCS_REGENERATE_COMMANDS is set.
     """
-    from _canary.cli import make_commands_docs
+    from _canary.cli.commands import make_commands_docs
 
     user_dir = Path(docs_source_dir) / "user"
     command_dir = user_dir / "commands"

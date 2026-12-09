@@ -9,14 +9,14 @@ import pytest
 
 from _canary.app.collect import CollectOptions
 from _canary.app.find import FindOptions
-from _canary.app.options import from_namespace
 from _canary.app.run import RunOptions
 from _canary.app.selection import SelectOptions
+from _canary.cli.argparsing import HelpFormatter
+from _canary.cli.argparsing import Parser
+from _canary.cli.argparsing import make_argument_parser
+from _canary.cli.argparsing import safe_loads
+from _canary.cli.options import from_namespace
 from _canary.config import Config
-from _canary.config.argparsing import HelpFormatter
-from _canary.config.argparsing import Parser
-from _canary.config.argparsing import make_argument_parser
-from _canary.config.argparsing import safe_loads
 from _canary.plugins import hookspec
 from _canary.plugins.pluginmanager import CanaryPluginManager
 
@@ -35,22 +35,10 @@ def make_cli_parser() -> Parser:
 def test_config_args():
 
     parser = make_argument_parser()
-    args = parser.parse_args(
-        [
-            "-c",
-            "debug:true",
-            "-c",
-            "resource_pool:cpus:8",
-            "-c",
-            "resource_pool:gpus:4",
-            "-e",
-            "SPAM=EGGS",
-        ]
-    )
+    args = parser.parse_args(["-c", "debug:true", "-e", "SPAM=EGGS"])
     config = Config()
     config.set_main_options(args)
     assert config.get("debug") is True
-    assert config.getoption("resource_pool_mods") == {"cpus": 8, "gpus": 4}
     assert config.get("environment")["set"]["SPAM"] == "EGGS"
     assert os.environ["SPAM"] == "EGGS"
     os.environ.pop("SPAM")
@@ -73,7 +61,7 @@ def test_parser_preparse_plugins_debug_and_C():
 
 
 def test_parser_addopts_from_environment(monkeypatch: pytest.MonkeyPatch):
-    from _canary.config.argparsing import make_argument_parser
+    from _canary.cli.argparsing import make_argument_parser
 
     parser = make_argument_parser()
 
@@ -165,7 +153,7 @@ def test_config_get_returns_default_for_missing_top_level_key():
 def test_environment_modification_invalid_raises():
     import argparse
 
-    from _canary.config.argparsing import make_argument_parser
+    from _canary.cli.argparsing import make_argument_parser
 
     parser = make_argument_parser()
     with pytest.raises(argparse.ArgumentTypeError):
@@ -193,7 +181,7 @@ def test_parser_read_args_from_file_updates_parser_argv(tmp_path):
 
 def test_helpformatter_split_lines_pad_and_wrapping(monkeypatch: pytest.MonkeyPatch):
     # Basic sanity: [pad] lines should be indented and wrapping should not crash
-    from _canary.config import argparsing as ap
+    from _canary.cli import argparsing as ap
 
     # Force a deterministic terminal size so wrapping behavior is stable-ish
     monkeypatch.setattr(ap, "terminal_size", lambda: (24, 60))
@@ -205,7 +193,7 @@ def test_helpformatter_split_lines_pad_and_wrapping(monkeypatch: pytest.MonkeyPa
 
 
 def test_helpformatter_fill_text_preserves_pad_paragraphs(monkeypatch: pytest.MonkeyPatch):
-    from _canary.config import argparsing as ap
+    from _canary.cli import argparsing as ap
 
     monkeypatch.setattr(ap, "terminal_size", lambda: (24, 60))
 

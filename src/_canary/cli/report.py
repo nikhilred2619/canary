@@ -16,7 +16,7 @@ from ..util.logging import get_logger
 from .base import CanarySubcommand
 
 if TYPE_CHECKING:
-    from ..config.argparsing import Parser
+    from .argparsing import Parser
 
 
 logger = get_logger(__name__)

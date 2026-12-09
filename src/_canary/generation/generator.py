@@ -14,15 +14,14 @@ from typing import Any
 from typing import ClassVar
 from typing import Self
 from typing import Sequence
-
-from schema import Schema
-from schema import Type
+from typing import Type
 
 from ..core.jobspec_ir import JobSpecIR
 from ..util import json_helper as json
 from ..util import reducer
 from ..util.logging import get_logger
 from ..util.reducer import unique
+from ..util.schema import validate
 
 if TYPE_CHECKING:
     from ..core.jobspec import JobSpec
@@ -134,8 +133,18 @@ class AbstractSpecGenerator(ABC):
 
     @staticmethod
     def validate(data) -> Any:
-        schema = Schema({"module": str, "classname": str, "params": {str: object}})
-        return schema.validate(data)
+        schema = {
+            "type": "object",
+            "properties": {
+                "module": {"type": "string"},
+                "classname": {"type": "string"},
+                "params": {"type": "object"},
+            },
+            "required": ["module", "classname", "params"],
+            "additionalProperties": False,
+        }
+        validate(data, schema)
+        return data
 
     @staticmethod
     def reconstruct(serialized: str) -> "AbstractTestGenerator":

@@ -267,6 +267,11 @@ def _accept_claimed(
     except Unclaimed as exc:
         _reject(sdir, claimed, str(exc), status_code=exc.status_code)
         return
+    except Exception as exc:
+        # Left in accepting/, the file would be accepted, and raise, at every start.
+        logger.exception(f"Error accepting {claimed.name}")
+        _reject(sdir, claimed, f"could not be accepted: {exc!r}", status_code=500)
+        return
     claimed.unlink(missing_ok=True)
     if result is None:
         logger.info(f"[bold]Queued[/] request {request_id} from {principal.name}")

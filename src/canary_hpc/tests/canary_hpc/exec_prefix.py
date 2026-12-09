@@ -2,9 +2,10 @@
 #
 # SPDX-License-Identifier: MIT
 
-"""``--exec-prefix`` with ``canary hpc run``: forwarded to each batch's ``canary hpc exec``."""
+"""``--exec-prefix`` with ``canary hpc run``: set aside in the parent, put back in each batch."""
 
 import glob
+import json
 import os
 from pathlib import Path
 
@@ -50,6 +51,19 @@ def _batch_scripts() -> list[str]:
     return glob.glob(".canary/sessions/*/hpc.batches/**/*.sh", recursive=True)
 
 
+def _check_the_parent_sets_it_aside_for_the_batches(raw: str) -> None:
+    session = sorted(Path(".canary/sessions").iterdir())[-1]
+    data = json.loads((session / "config.json").read_text())["data"]
+    assert data["hpc"]["exec_prefix"] == raw
+    assert "exec_prefix" not in data  # the parent does not redirect
+    batches = glob.glob(str(session / "hpc.batches" / "*" / "config.json"))
+    assert batches
+    for file in batches:
+        assert json.loads(Path(file).read_text())["data"]["exec_prefix"] == raw
+    for script in _batch_scripts():
+        assert "--exec-prefix" not in Path(script).read_text()
+
+
 def test_hpc_run_forwards_exec_prefix(tmp_path, monkeypatch):
     monkeypatch.setenv("FAST_ROOT", str(tmp_path))
     prefix = tmp_path / "fast"
@@ -67,11 +81,20 @@ def test_hpc_run_forwards_exec_prefix(tmp_path, monkeypatch):
             ".",
         )
         assert cp.returncode == 0, cp.stdout
-        scripts = _batch_scripts()
-        assert len(scripts) == 2
-        for script in scripts:
-            assert "'--exec-prefix=$FAST_ROOT/fast'" in Path(script).read_text()
+        _check_the_parent_sets_it_aside_for_the_batches("$FAST_ROOT/fast")
         _check_jobs_ran_below_prefix(4, prefix)
+
+
+def test_hpc_run_takes_exec_prefix_from_the_environment(tmp_path, monkeypatch):
+    prefix = tmp_path / "fast"
+    monkeypatch.setenv("CANARY_EXEC_PREFIX", str(prefix))
+    with working_dir(str(tmp_path / "src"), create=True):
+        _write_tests(2)
+        hpc = CanaryCommand("hpc", in_process=True)
+        cp = hpc("run", "-w", "--batch-spec=count:1", "--backend=shell", ".")
+        assert cp.returncode == 0, cp.stdout
+        _check_the_parent_sets_it_aside_for_the_batches(str(prefix))
+        _check_jobs_ran_below_prefix(2, prefix)
 
 
 def test_legacy_run_forwards_exec_prefix(tmp_path):

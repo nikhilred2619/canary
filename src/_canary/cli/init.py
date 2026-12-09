@@ -14,7 +14,7 @@ from .base import CanarySubcommand
 logger = logging.get_logger(__name__)
 
 if TYPE_CHECKING:
-    from ..config.argparsing import Parser
+    from .argparsing import Parser
 
 
 @hookimpl

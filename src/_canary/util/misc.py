@@ -4,15 +4,12 @@
 
 """Miscellaneous small utility functions used throughout canary.
 
-Includes type coercion (``boolean``), namespace conversion (``ns2dict``),
-sequence helpers (``dedup``, ``partition``, ``argsort``), integer
-digit-counting (``digits``), and ``paused_gc``.
+Includes type coercion (``boolean``), sequence helpers (``dedup``, ``partition``,
+``argsort``), integer digit-counting (``digits``), and ``paused_gc``.
 """
 
 import contextlib
 import gc
-from argparse import Namespace
-from types import SimpleNamespace
 from typing import Any
 from typing import Callable
 from typing import Generator
@@ -38,22 +35,6 @@ def boolean(arg: Any) -> bool:
     elif isinstance(arg, str):
         return arg.lower() not in ("0", "off", "false", "no")
     return bool(arg)
-
-
-def ns2dict(arg: Namespace | SimpleNamespace) -> dict:
-    """Recursively convert a ``Namespace`` or ``SimpleNamespace`` to a plain dict.
-
-    Args:
-        arg: The namespace to convert.
-
-    Returns:
-        Dictionary representation with nested namespaces also converted.
-    """
-    value: dict[str, Any] = dict(vars(arg))
-    for name, item in value.items():
-        if isinstance(item, (SimpleNamespace, Namespace)):
-            value[name] = ns2dict(item)
-    return value
 
 
 def dedup(arg: Sequence[Any]) -> list[Any]:

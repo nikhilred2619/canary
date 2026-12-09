@@ -6,7 +6,6 @@ import os
 from typing import Any
 
 import pytest
-from schema import SchemaError
 
 import _canary.resource_pool.schemas as schemas
 from _canary.resource_pool import ResourcePool
@@ -14,6 +13,7 @@ from _canary.resource_pool.rpool import EmptyResourcePoolError
 from _canary.resource_pool.rpool import Node
 from _canary.resource_pool.rpool import NodeRequest
 from _canary.resource_pool.rpool import ResourceUnavailable
+from _canary.util.schema import SchemaError
 
 
 def node_request(
@@ -68,7 +68,7 @@ def test_schema_rejects_flat_resource_pool_shorthand():
     data = {"cpus": 2, "gpus": 1}
 
     with pytest.raises(SchemaError):
-        schemas.resource_pool_schema.validate(data)
+        schemas.validate_resource_pool(data)
 
 
 def test_schema_accepts_explicit_nodes():
@@ -86,12 +86,64 @@ def test_schema_accepts_explicit_nodes():
         ],
     }
 
-    validated = schemas.resource_pool_schema.validate(data)
+    validated = schemas.validate_resource_pool(data)
 
     assert validated["additional_properties"] == {}
     assert validated["nodes"][0]["id"] == "0"
     assert validated["nodes"][0]["additional_properties"] == {}
     assert validated["nodes"][1]["id"] == "1"
+
+
+def test_schema_expands_a_list_of_node_ids():
+    cpus = {"cpus": [{"id": "0"}, {"id": "1"}]}
+    data = {
+        "nodes": [
+            {"id": ["n001", "n002", "n007"], "resources": cpus},
+            {"id": "bigmem01", "resources": {"cpus": [{"id": "0"}]}},
+        ]
+    }
+
+    validated = schemas.validate_resource_pool(data)
+
+    assert [n["id"] for n in validated["nodes"]] == ["n001", "n002", "n007", "bigmem01"]
+    assert validated["nodes"][2]["resources"]["cpus"] == [
+        {"id": "0", "slots": 1},
+        {"id": "1", "slots": 1},
+    ]
+    validated["nodes"][0]["resources"]["cpus"][0]["slots"] = 5
+    assert validated["nodes"][1]["resources"]["cpus"][0]["slots"] == 1  # not shared
+
+
+def test_schema_rejects_an_empty_list_of_node_ids():
+    with pytest.raises(SchemaError, match="should be non-empty"):
+        schemas.validate_resource_pool({"nodes": [{"id": [], "resources": {}}]})
+
+
+def test_pool_rejects_a_node_id_listed_twice():
+    with pytest.raises(ValueError, match="Duplicate node ID"):
+        ResourcePool({"nodes": [{"id": ["a", "a"], "resources": {}}]})
+
+
+def test_getstate_groups_runs_of_identical_nodes():
+    small = {"cpus": [{"id": "0", "slots": 1}]}
+    big = {"cpus": [{"id": "0", "slots": 1}, {"id": "1", "slots": 1}]}
+    nodes = [
+        {"id": "a", "resources": small},
+        {"id": "b", "resources": small},
+        {"id": "big", "resources": big},
+        {"id": "c", "resources": small},
+    ]
+    pool = ResourcePool({"nodes": nodes})
+
+    state = pool.getstate()
+
+    # Only consecutive nodes are grouped, so the pool keeps its node order.
+    assert state["nodes"] == [
+        {"id": ["a", "b"], "resources": small},
+        {"id": "big", "resources": big},
+        {"id": "c", "resources": small},
+    ]
+    assert [node.id for node in ResourcePool(state).nodes] == ["a", "b", "big", "c"]
 
 
 def test_resource_populate_single_node():
@@ -100,6 +152,7 @@ def test_resource_populate_single_node():
 
     state = rp.getstate()
     assert state == {
+        "allow_multinode": True,
         "additional_properties": {},
         "nodes": [
             {

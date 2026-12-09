@@ -1,5 +1,293 @@
 # Changelog
 
+## 26.12.8: resource-pool configuration, session config.json, finish hooks after failures, environment variables for config sections, exec prefix setting, exec prefix under flux and canary exec, node id lists, -r requests a pool, timeout and cache sections, app.bootstrap, canary hpc info --backend, serve from Python, timeout fixes
+
+Breaking changes:
+
+- **The `resource_pool` section is a resource pool,** in the shape of a
+  `--resource-pool-file`, so a configuration file can define the pool.  Per-type counts
+  (`resource_pool: {cpus: 4}`) in a file are an error naming `-r`, and
+  `resource_pool:file` is gone: put the pool in the section or pass
+  `--resource-pool-file`.
+- **`-r TYPE=N` requests a pool of one local node,** in place of a pool the configuration
+  defines; before, it adjusted whichever pool was built.  CPUs that `-r` does not give are
+  detected (logical ones with `--enable-hyperthreads`), `-r nodes=N` gives N such nodes
+  and `-r slots_per_TYPE=N` N slots on each instance of TYPE, as before.
+  `--resource-pool-file FILE` is `-r file=FILE`, the whole pool, and is an error with
+  other `-r` requests or `--enable-hyperthreads`.  `-c resource_pool:TYPE:N` still acts
+  as `-r TYPE=N`.
+- **`canary --hpc-backend` is gone.**  The option before the command set the backend for
+  every command, as `$CANARY_HPC_BACKEND` did; the variable now applies only to
+  `canary hpc` and `canary run`.  To see a backend's resource
+  pool, in place of `canary --hpc-backend=B config show resource-pool`, run
+  `canary hpc info --backend=B`; to run on a backend, `canary hpc run --backend=B` (or
+  `canary run --hpc-backend=B`).
+- **Canary validates with JSON Schema (`jsonschema`) in place of the `schema` library,**
+  which is no longer a dependency.  `config.add_section(name, schema, env, *, normalize)`
+  takes a JSON Schema dict, and `normalize`, a function that converts a valid value or
+  fills in defaults, as `Use()` and `Optional(..., default=)` did; `canary.schema` is
+  gone.  Each configuration section rejects keys it does not define (`cache: {dirr: x}`
+  was dropped without a word), while a top-level section no plugin added is still
+  ignored.  A boolean setting or variable takes `true`/`false` or one of `1`, `on`,
+  `yes`, `0`, `off`, `no`: `CANARY_DEBUG=maybe` is an error rather than true.  Error
+  messages name the path of the bad value: `timeout:fast: 'abc' is not a duration ...`.
+
+Other changes:
+
+- **`canary hpc info` shows the backend's resource pool,** a summary of the pool
+  `canary hpc run` gets from it, after the backend's description.  The backend may be
+  given with `--backend` and defaults to `$CANARY_HPC_BACKEND`; `canary hpc info B`
+  still works.
+- **A request to the server parses no command line.**  `config.getoption` there answers
+  a plugin the options of a plugin command (`/canary/hpc/run`'s), else canary's set-up
+  options, else the caller's default; before, it answered every option's default as
+  `canary run` would.  On the command line nothing changes, and `getoption` answers
+  the job processes of a run as it answers the run.
+- **`--style` and `--copy-all-resources` set settings:** `console_style` and
+  `copy_all_resources`, which a configuration file can set too.  `--workers`,
+  `--fail-fast`, `--empty-ok` and `-- ARGS` are passed to the run as arguments: the
+  engine gives the runner `workers` and `fail_fast` (`runner.workers` and
+  `runner.fail_fast` for plugins that implement `canary_runtests`) and each job its
+  `script_args`, which `testcase.lock` records.  Core no longer reads options with
+  `config.getoption`.
+- **Timeouts come only from the `timeout` section.**  A test's timeout is
+  `timeout:all`, else its first keyword's, else `timeout:default`; `--timeout K=T` sets
+  `timeout:K` for the run and `--timeout all=T` (or `*=T`) `timeout:all`.  Before,
+  `--timeout default=T` also replaced the configured keyword timeouts, and the session
+  timeout was scaled only by a `--timeout multiplier=X`, not by a configured one.
+  `config.get_timeout(name)` reads a timeout; `config.get_timeout_option` is its former
+  name.
+- **`canary.app.bootstrap(BootstrapOptions)` sets canary up without a command line:**
+  the directory, workspace, plugins, `-f`/`-c` settings, log level and color that the
+  main command-line options give.  `app.start` runs `canary_configure` and
+  `app.shutdown` runs `canary_finish`.  The command line uses them too, and
+  `tui.launch(options)` starts the TUI from Python with them.
+- **The `run` configuration section is deprecated.**  Its timeouts are the top-level
+  `timeout` section and its cache directory is `cache:dir`; `run:timeout` and `run:cache`
+  are still read, with a warning, for this release.  `run:default_tag` is ignored, with
+  a warning: a run that names no tests runs every test.
+- **`CANARY_TIMEOUT_<KEY>` sets `timeout:<key>`.**  Before, these environment variables
+  had no effect.
+- **`config.add_section(env=...)` can convert a variable's value:** map the variable to
+  `(path, convert)`.  The history section registers `CANARY_HISTORY_MODE` and
+  `CANARY_DISABLE_HISTORY` this way, in place of a special case in core's
+  environment-variable schema; they behave as before.
+- **`-r`, `--enable-hyperthreads` and `--oversubscribe` apply only to the invocation that
+  gives them.**  Processes that get the session's configuration (workers, batches, jobs)
+  no longer apply `-r` and `--oversubscribe` a second time.  A saved pool keeps
+  `allow_multinode`.  `-r` has the long form `--resource-pool`.
+- **`canary hpc run` refuses a pool its backend did not build** (from `-r`,
+  `--resource-pool-file` or the configuration), naming the pool's source.  It accepts
+  `--oversubscribe`, which multiplies the slots of the backend's pool.  Each batch's pool
+  is now the first nodes of the session's pool, as many as the batch needs, so the
+  batches get the multiplied slots too; whether the scheduler accepts batches that ask
+  for more slots per node than it has is up to it.
+- **GPU discovery fills only a single-node pool without GPUs.**  `canary_nvidia` and
+  `canary_amd` added the local GPUs to the first node of any pool, an HPC backend's
+  included.
+- **A session writes its configuration once, to `<session dir>/config.json`.**  It holds
+  the merged configuration and the resource pool the session built.  `session.lock` names
+  it (`"config": "config.json"`) instead of embedding a copy at every save, and jobs get
+  it in `CANARYCFGFILE` instead of the whole configuration in `CANARYCFG64`.  An HPC
+  batch's `config.json` is a layer over the session's that sets only the batch's pool,
+  instead of a full copy.
+- **`canary_runtest_finish` runs for a job whose setup or run raised.**  A job whose
+  `canary_runteststart` raised (BROKEN) or whose `canary_runtest` raised (ERROR) skipped
+  its finish hooks, so they could not clean up or take mitigation steps.  The job keeps
+  its outcome and reason; a finish-hook failure is added to the reason.
+- **`config.add_section(name, schema, env={VAR: path})` maps environment variables onto a
+  plugin's settings,** above the configuration files and below `-c` and the command line.
+  A process that loads its configuration from a snapshot (a batch, a job) does not read
+  them.
+- **`--exec-prefix` is the `exec_prefix` setting.**  A configuration file can set it, and
+  `CANARY_EXEC_PREFIX` overrides the files as before.  `canary hpc run` keeps it for
+  its batches in their configuration instead of adding `--exec-prefix` to each batch's
+  command line.
+- **`canary flux run --exec-prefix PATH` runs each job below `PATH`.**  `flux run` did
+  not accept the option, and with `CANARY_EXEC_PREFIX` or the setting in a configuration
+  file it redirected its own copies of the jobs, not the `canary flux exec` processes
+  that run them.  The jobs ran in the session directory and finished BROKEN ("did not
+  report a result").  The setting now reaches the `flux exec` processes, and `flux run`
+  itself does not redirect.
+- **`canary exec` honours `exec_prefix`.**  With `CANARY_EXEC_PREFIX` or the setting in a
+  configuration file, the job runs below the prefix and is copied back to its session
+  directory when it finishes.  If the process is killed first, its outputs stay below the
+  prefix.
+- **A resource-pool node's `id` may be a list of ids,** standing for one identical node per
+  id: `{id: [n001, n002, n007], resources: {...}}`.  The ids may be any strings.  A saved
+  pool (the session's `config.json`, `canary config show resource_pool`) lists each run of
+  identical nodes as one entry, so an HPC session's configuration no longer holds every
+  resource instance of every node of the cluster.
+- **An HPC batch's wall limit includes `--timeout multiplier=M`.**  A single-job batch
+  asked the scheduler for the job's own timeout, and a multi-job batch was capped at the
+  sum of its jobs' timeouts, while `canary hpc exec` let each job run M times as long:
+  the scheduler killed the batch first.  Both now use M times the timeouts.
+- **A session timeout cancels the jobs that never started.**  At `--timeout session=T`
+  every job still running or queued was reported `FAIL (ERROR)` "Job terminated with
+  signal 12", which counted jobs that never ran as failures (and in the exit code).  Jobs
+  that never started are now `CANCELLED` and running jobs `TIMEOUT`, each with a reason
+  naming the session timeout, and a job's `testcase.lock` agrees with the results
+  database instead of saying it was interrupted.
+- **A duration with text between its units is an error.**  `30m,run=2h` was read as
+  2h30m, skipping everything between the first and last unit, so
+  `--timeout queue=30m,run=2h` set the queue timeout to 2h30m and dropped `run`.  Units
+  may be separated only by whitespace (`1h 30m`); give each timeout its own `--timeout`.
+  The canary_hpc and canary_flux docs used the comma form and now do not.
+- **The request server can be started from Python:**
+  `_canary.service.fs.server.serve(BootstrapOptions(...), accept_single_user=True)` sets
+  canary up, serves the workspace as `canary server start` does and shuts canary down.
+- **`_canary.config.argparsing` is `_canary.cli.argparsing`,** and the registry of
+  built-in commands is `_canary.cli.commands`.  Plugins should keep using `canary.Parser`.
+  The results table and `--durations` are reported by `_canary.plugins.reporting`, and
+  `--oversubscribe` is registered by `_canary.resource_pool.hooks`.
+  The built-in `canary query` subcommands are run by `_canary.cli.query`'s
+  `canary_query_execute`.  `_canary.util.misc.ns2dict`, which nothing used, is gone.
+- **Every request the server claims gets an answer.**  A request whose `cwd` held a NUL
+  byte, or that failed in an unexpected way after the server claimed it, left no
+  `result.json`, so its caller waited forever.  Such a request is now rejected with a
+  400 or 500 result.
+- **`server.json` keeps the workspace's file modes.**  The server rewrote it at each
+  heartbeat with mode 0600 whatever `server:share` said, so a group sharing the
+  workspace could not see that the server was running.
+- **`carl` notices a server that is gone.**  It took a leftover `server.json` as a running
+  server and then waited without end for a request nobody would answer.  It now
+  exits 7 when the server's heartbeat does not advance, before sending or while waiting.
+- **`canary query log --tail N` reads only the end of the log,** as `canary query
+  failures` already does, rather than the whole file into memory.
+- **A job that needs more than one node gets only what it asks for.**  A job whose
+  counts did not fit on one node (`cpus=5` on 4-CPU nodes) was given every node it
+  touched whole, and `case.cpus`/`case.gpus` counted every CPU and GPU on them.  It now
+  gets its counts, split over the nodes, which other jobs may share, and
+  `case.cpus`/`case.gpus` are always the counts a job asks for.  A node count
+  (`nodes(N)`, a `nodes` parameter or vvtest's `nnode`) asks for N nodes' worth of
+  every resource in the pool, which fill the nodes.
+
+## 26.12.7: rerunning a results directory, jobs after a blocked dependency, ctest compatibility, rc files, TUI logs, server inbox and signals, overlapping dependencies, smaller lock files, utility fixes, cli fixes, --snapshot-inputs deprecated, vvtest options on reruns, configuration fixes, history and resource-pool settings
+
+Breaking changes:
+
+- **`canary run --snapshot-inputs` is deprecated and does nothing.**  It copied each job's
+  inputs into the job's `.canary/inputs`; it now warns and copies nothing, and
+  `canary query --missing-inputs` names a copy only for jobs run with it before.  Remove
+  the option.
+
+Other changes:
+
+- **A VVT test sees the `-o` options it was generated with on every run.**  A rerun that
+  did not repeat `-o` (`canary run JOB_ID`, or a rerun of the default tag) gave
+  `vvtest_util.OPTIONS` as `[]`, although the job's spec was generated with the options.
+  `OPTIONS` now holds the options its generation used, the ones in the job's id; an
+  option that no `#VVT` directive tests is no longer in it.
+- **Configuration fixes:**
+  - `-p no:NAME` and `CANARY_PLUGINS=no:NAME` block the plugin `NAME`, as documented.
+    They failed with `Error importing plugin 'no:NAME'`.  `canary config show plugin`
+    no longer fails when a plugin is blocked.
+  - `-c` and `-e` override only the keys they name in a `-f` file.  `canary -f f.yaml -c
+    run:default_tag:x` dropped the file's other `run` settings, such as its timeouts.
+  - The `environment` section of the site, global and workspace configuration and of a
+    `-f` file is applied to the test environment.  Only `-c` and `-e` were applied.
+- **The history mode and resource-pool overrides are configuration settings.**
+  `history:mode` (`none`, `r`, `w` or `rw`) and the `resource_pool` section (per-type
+  counts, `slots_per_TYPE`, `oversubscribe`, `file`, `enable_hyperthreads`) can be set
+  in a configuration file, with `-c`, or with `--history-mode`, `-r`,
+  `--oversubscribe`, `--resource-pool-file` and `--enable-hyperthreads` as before;
+  `CANARY_HISTORY_MODE` and `CANARY_DISABLE_HISTORY` still work.  `canary hpc run`
+  refuses resource-pool overrides from a configuration file too.
+- **`canary run TestResults/<dir>` reruns the jobs under `<dir>`.**  It reported
+  `no jobs to run` for any directory of the results view: only the exact path of a test
+  file selected anything.  `canary rebaseline` and `canary runhook` given a results
+  directory, and reruns by view path, were affected the same way.
+- **Two `depends_on` patterns may match the same job.**  `depends_on("base.n=*")` with
+  `depends_on("base.n=1")`, or the same pattern twice, aborted `canary run` with `UNIQUE
+  constraint failed: spec_deps.spec_id, spec_deps.dep_id`; `.vvt` `depends on` lines did
+  the same.  The job is now one dependency.  If the patterns disagree on the condition (one
+  needs success, one accepts any result), collection fails with an error naming both.
+- **Utility fixes:**
+  - A program canary runs by name (`git`, `rsync`, the editor) is looked up only on
+    `PATH`; an executable of that name in the current directory was run first.
+  - Capturing a command's output that is not valid UTF-8 no longer fails the command with
+    `Unknown failure occurred`; the bytes become replacement characters.
+  - A duration written `MM:SS` is minutes and seconds: `1:30` is 90 s, so a `10:00`
+    timeout is no longer 0.  `90:00` and `100:00:00` are accepted.
+  - Log messages keep bracketed text that is not a style (`[abc]`, `[/tmp/x.log]`); one
+    whose markup is invalid is printed as plain text rather than dropped with a
+    `--- Logging error ---` traceback.
+- **CLI fixes:**
+  - A run that ends with `no jobs to run` no longer leaves a session behind, counted by
+    `canary info` and listed by `canary query sessions` as running for ever.
+  - `canary status --json` lists the jobs the table would: every job with `--all` or in
+    a small run, only failures with `--failed`.  It listed only the default failure
+    categories.  An explicit `-r` is now honoured in a small run's table too.
+  - `canary status NAME` shows the history of the job `NAME` names, as `canary log` does;
+    an argument naming no job is an error.  It matched only id prefixes, printed an
+    empty table otherwise, and treated `%` and `_` as wildcards.
+  - `canary query --where` compares numbers as numbers (`iters>2.5` and `big>1e2` on an
+    int field) and booleans with `true`/`false`: `ok==false` matched the jobs where `ok`
+    was true.
+- **A job's `testcase.lock` grows with its upstream jobs, not with its paths to them.**
+  Each dependency in a lock held its whole upstream job, which held its own, so a job
+  reached by several paths was written once per path.  In 8 stages of 3 jobs, each stage
+  depending on the one before, a last-stage lock was 36 MB and the run took 41 s.  A lock
+  now stores each upstream job once, in an `upstream` table, and each dependency as
+  `{"job": {"id": ...}, "when": ...}`; the same run writes 150 KB locks and takes 12 s.
+  `canary query job`, which prints the lock, shows them that way, with the upstream jobs
+  under `upstream`.  Older lock files still load.
+- **The server keeps serving while it interrupts a request.**  Cancelling a running
+  request, or stopping the server during one, blocked the server for as long as the
+  request took to exit, up to 10 s after each of SIGINT, SIGTERM and SIGKILL: no
+  heartbeat, inbox or reads.  Once the heartbeat was 10 s old, a second `canary server
+  start` took over the workspace.  The signals are now sent from the server's loop, which
+  goes on beating and serving, until all of the request's processes have exited.
+- **Two signals in quick succession stop the server.**  A second SIGTERM, SIGINT or SIGHUP
+  arriving while the first was being handled (`timeout`, closing a terminal, Ctrl-C twice)
+  could hang the server for good, so that only `kill -9` ended it.
+- **A deeply nested inbox envelope no longer stops the server from starting.**  A request
+  file nested too deeply to parse (200,000 `[`) was never answered and stayed in the
+  server's `accepting/` directory, and every later `canary server start` exited on it with
+  `Stack overflow ... while decoding a JSON array`.  It is now answered `400 invalid JSON`.
+  A file whose acceptance fails for any other unexpected reason is moved to `rejected/`,
+  with the error as its reason.
+- **`canary tui` reads arrow, Page, Home/End and Delete keys.**  They were read as Escape
+  followed by stray characters, so Down quit the TUI (or cancelled a run in flight) and
+  PageUp/PageDown closed the log.  Characters typed or pasted together arrive together;
+  only the first used to, the rest waiting for another key.
+- **Opening a job's log no longer exits `canary tui`.**  Enter on a job that was loaded
+  but has not run (`NOTRUN`) exited with `no matching test job found`, and on a job whose
+  output is not valid UTF-8 with `UnicodeDecodeError`.  The first now opens an empty log,
+  the second shows the bytes as replacement characters, and any other error reading a log
+  is shown in the footer.
+- **An rc file is sourced when the environment holds a value that is not UTF-8.**
+  Sourcing any rc file failed with `UnicodeEncodeError` when a variable in canary's own
+  environment held bytes that are not valid UTF-8.  Such values now come back unchanged.
+- **A job runs after a blocked dependency when it accepts any result.**  A job depending
+  on another with `result="*"` (or `when="always"`) was itself reported `BLOCKED`, "Job
+  could not be scheduled", when that dependency was blocked by a failure further up.
+- **CTest `DEPENDS` only orders tests, as in ctest.**  A test whose `DEPENDS` test failed
+  was reported `BLOCKED`; it now runs after it.  Fixtures are unchanged: a test whose
+  `FIXTURES_SETUP` test failed is still not run, and `FIXTURES_CLEANUP` tests now also run
+  when the setup test fails.
+- **CTest projects with cleanup fixtures run.**  Any project with a `FIXTURES_CLEANUP`
+  test failed to collect with `UNIQUE constraint failed: spec_deps.spec_id,
+  spec_deps.dep_id`.  As in ctest, a fixture's cleanup tests now run after its setup and
+  requiring tests even when those fail.
+- **CTest resource specification files are accepted.**  `--ctest-resource-spec-file`
+  rejected the format ctest itself reads (`version`, and `local` as a list) with
+  `Key 'local' error`; it read only a canary-specific form with `local` as a single object.
+  Both forms are read now.
+- **`CTEST_RESOURCE_GROUP_<n>_<TYPE>` gives the slots allocated to the group.**  It gave the
+  slots the resource had left, so two groups sharing a 4-slot GPU saw `slots:4` and
+  `slots:2` instead of `slots:2` each.
+- **CTest tests run and report as they do in ctest:**
+  - A test whose executable CMake could not find is reported `INVALID`, failing the run;
+    it was silently left out, so the run could pass.
+  - `DEPENDS` on a test that does not exist is ignored with a warning; it stopped the
+    whole run.
+  - A test name containing `/` or `\` no longer stops the run: the test runs with those
+    characters replaced by `_`, and a warning gives both names.
+  - `SKIP_RETURN_CODE` is checked before `PASS_REGULAR_EXPRESSION`, `FAIL_REGULAR_EXPRESSION`
+    and `WILL_FAIL`, so a test that exits with its skip code is skipped; with a pass
+    expression it was reported as passing.
+
 ## 26.12.3: canaryconf.py load errors mark jobs, analysis-study guidance in the skills, faster runs and status
 
 - **The workspace configuration is `.canary/config.json`.**  It was

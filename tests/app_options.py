@@ -11,11 +11,13 @@ import pydantic
 import pytest
 
 from _canary.api.dispatch import EndpointRegistry
-from _canary.app.options import add_arguments
+from _canary.api.options import from_request
+from _canary.api.options import request_model
+from _canary.app.options import description
 from _canary.app.options import field
-from _canary.app.options import from_namespace
-from _canary.app.options import from_request
-from _canary.app.options import request_model
+from _canary.cli.options import Merge
+from _canary.cli.options import argument_type
+from _canary.cli.options import from_namespace
 
 
 def seconds(value: str) -> dict[str, float]:
@@ -29,29 +31,38 @@ def seconds(value: str) -> dict[str, float]:
 class Opts:
     """Options for a test."""
 
-    paths: list[str] = field(default_factory=list, help="Paths")
-    keyword: list[str] = field(default_factory=list, flags=("-k",), help="Keyword")
-    workers: int | None = field(default=None, flags=("--workers",), help="Workers")
-    only: Literal["all", "failed"] | None = field(default=None, flags=("--only",), help="Only")
-    fail_fast: bool = field(default=False, flags=("--fail-fast",), help="Fail fast")
-    timeout: dict[str, float] = field(
-        default_factory=dict, flags=("--timeout",), parse=seconds, help="Timeouts"
+    paths: list[str] = field(default_factory=list, description="Paths")
+    keyword: list[str] = field(default_factory=list, description="Keyword")
+    workers: int | None = field(default=None, description="Workers")
+    only: Literal["all", "failed"] | None = field(default=None, description="Only")
+    fail_fast: bool = field(default=False, description="Fail fast")
+    timeout: dict[str, float] = field(default_factory=dict, description="Timeouts")
+    wipe: bool = field(default=False, description="Wipe")
+
+
+def make_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(exit_on_error=False)
+    parser.add_argument("-k", dest="keyword", action="append")
+    parser.add_argument("--workers", dest="workers", type=int)
+    parser.add_argument("--only", dest="only", choices=("all", "failed"))
+    parser.add_argument("--fail-fast", dest="fail_fast", action="store_true")
+    parser.add_argument(
+        "--timeout", dest="timeout", action=Merge, start=dict, type=argument_type(seconds)
     )
-    wipe: bool = field(default=False, flags=("-w",), api=False, help="Wipe")
+    parser.add_argument("-w", dest="wipe", action="store_true")
+    parser.add_argument("paths", nargs="*")
+    return parser
 
 
 def parse(*argv: str) -> Opts:
-    parser = argparse.ArgumentParser(exit_on_error=False)
-    add_arguments(parser, Opts)
-    parser.add_argument("paths", nargs="*")
-    return from_namespace(Opts, parser.parse_args(argv))
+    return from_namespace(Opts, make_parser().parse_args(argv))
 
 
-def test_cli_defaults_are_the_dataclass_defaults():
+def test_unset_arguments_take_the_dataclass_defaults():
     assert parse() == Opts()
 
 
-def test_cli_shapes_follow_the_field_types():
+def test_the_command_line_builds_the_dataclass():
     opts = parse(
         "-k", "a", "-k", "b", "--workers", "3", "--only", "failed", "--fail-fast",
         "--timeout", "session=10", "--timeout", "test=2", "-w", "x", "y",
@@ -67,16 +78,15 @@ def test_cli_shapes_follow_the_field_types():
     )
 
 
-def test_literal_is_choices_in_declared_order():
-    parser = argparse.ArgumentParser()
-    add_arguments(parser, Opts)
-    (only,) = [a for a in parser._actions if a.dest == "only"]
-    assert only.choices == ("all", "failed")
+def test_description_is_the_fields():
+    assert description(Opts, "workers") == "Workers"
+    with pytest.raises(KeyError, match="Opts has no field 'nodes'"):
+        description(Opts, "nodes")
 
 
 def test_parse_error_keeps_its_message(capsys):
-    parser = argparse.ArgumentParser()
-    add_arguments(parser, Opts)
+    parser = make_parser()
+    parser.exit_on_error = True
     with pytest.raises(SystemExit):
         parser.parse_args(["--timeout", "bogus"])
     assert "expected key=value, got 'bogus'" in capsys.readouterr().err
@@ -121,17 +131,26 @@ def coords(value: str) -> dict[str, int]:
 
 @dataclasses.dataclass
 class Merged:
-    style: dict[str, str] = field(
-        default_factory=lambda: {"name": "short"}, flags=("--style",), parse=seconds, help="Style"
-    )
-    point: Point | None = field(default=None, flags=("--point",), parse=coords, help="Point")
+    style: dict[str, str] = field(default_factory=lambda: {"name": "short"}, description="Style")
+    point: Point | None = field(default=None, description="Point")
 
 
-def test_repeated_dict_and_dataclass_options_merge_into_their_defaults():
+def test_repeated_dict_list_and_dataclass_options_merge_into_their_start():
     parser = argparse.ArgumentParser()
-    add_arguments(parser, Merged)
+    parser.add_argument(
+        "--style",
+        dest="style",
+        action=Merge,
+        start=lambda: {"name": "short"},
+        type=argument_type(seconds),
+    )
+    parser.add_argument("--point", dest="point", action=Merge, start=Point, type=coords)
+    parser.add_argument("--tags", dest="tags", action=Merge, start=list, type=str.split)
     assert from_namespace(Merged, parser.parse_args([])) == Merged()
-    ns = parser.parse_args(["--style", "live=1", "--point", "y=2", "--point", "x=1"])
+    ns = parser.parse_args(
+        ["--style", "live=1", "--point", "y=2", "--point", "x=1", "--tags", "a b", "--tags", "c"]
+    )
     assert from_namespace(Merged, ns) == Merged(
         style={"name": "short", "live": 1.0}, point=Point(x=1, y=2)
     )
+    assert ns.tags == ["a", "b", "c"]

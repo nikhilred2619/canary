@@ -1,22 +1,24 @@
 # Copyright NTESS. See COPYRIGHT file for details.
 #
 # SPDX-License-Identifier: MIT
-"""Work requests against canary's parser: the API fills the options the CLI would.
+"""Work requests against canary's parser: the API builds the options the CLI would.
 
 ``/canary/run`` takes :class:`~_canary.app.run.RunOptions` and ``/canary/hpc/run``
 :class:`~canary_hpc.app.HPCRunOptions`: each body must be what the equivalent command
-line parses to, and leave every other option as that command line does.
+line parses to.  A request parses no command line, so ``config.getoption`` answers only
+the options its operation installs.
 """
 
 import pytest
 
 import canary
 from _canary.api.dispatch import build_registry
-from _canary.api.work import options_for
-from _canary.api.work import parser
-from _canary.app.options import from_namespace
-from _canary.app.options import from_request
+from _canary.api.options import from_request
+from _canary.api.work import start_run
+from _canary.app.options import install
 from _canary.app.run import RunOptions
+from _canary.cli.options import from_namespace
+from _canary.testing import cli_parser as parser
 from _canary.workspace.workspace import Workspace
 from canary_hpc.app import HPCRunOptions
 
@@ -98,9 +100,16 @@ def test_a_request_is_what_the_command_line_parses_to(
     options = from_request(cls, endpoint.model.model_validate(body))
     cli = parser().parse_args([*command, *argv])
     assert from_namespace(cls, cli) == options
-    canary.config.pluginmanager.hook.canary_cmdline_modifyargs(parser=parser(), args=cli)
-    api = options_for(options, *command)
-    fields = set(vars(options))
-    assert {k: v for k, v in vars(api).items() if k not in fields} == {
-        k: v for k, v in vars(cli).items() if k not in fields
-    }
+
+
+def test_a_run_request_answers_getoption_with_no_command_line(tmp_path, monkeypatch):
+    """The server's command line does not reach a request; a plugin command's options do."""
+    monkeypatch.chdir(tmp_path)
+    with canary.config.override():
+        canary.config.set_options(parser().parse_args(["run", "--show-capture", "o"]))
+        start_run()
+        assert canary.config.getoption("show_capture") is None
+        assert canary.config.getoption("show_capture", "no") == "no"
+        install(HPCRunOptions(hpc_backend="shell"))
+        assert canary.config.getoption("hpc_backend") == "shell"
+        assert canary.config.snapshot()["operation"]["hpc_backend"] == "shell"

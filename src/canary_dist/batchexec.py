@@ -171,6 +171,5 @@ class HPCConnectDistRunner(be.HPCConnectRunner):
             default_args.append("-d")
 
         args: list[str] = [sys.executable, "-m", "canary", *default_args, "dist", "exec"]
-        n = canary.config.getoption("dist_remote_workers") or -1
-        args.extend([f"--workers={n}", f"--workspace={batch.workspace.dir}"])
+        args.extend(["--workers=-1", f"--workspace={batch.workspace.dir}"])
         return shlex.join(args)

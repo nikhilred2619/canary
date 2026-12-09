@@ -132,69 +132,76 @@ class ResourceQueue:
                 logger.debug("Queue empty on get()")
                 raise Empty
 
-            deferred_slots: list[HeapSlot] = []
-            while self._heap:
-                slot = heapq.heappop(self._heap)
-                job = slot.job
+            while True:
+                deferred_slots: list[HeapSlot] = []
+                retired = False
+                while self._heap:
+                    slot = heapq.heappop(self._heap)
+                    job = slot.job
 
-                if self.exclusive_job_id and self.exclusive_job_id != job.id:
-                    deferred_slots.append(slot)
-                    continue
+                    if self.exclusive_job_id and self.exclusive_job_id != job.id:
+                        deferred_slots.append(slot)
+                        continue
 
-                if job.exclusive and self._busy:
-                    deferred_slots.append(slot)
-                    continue
+                    if job.exclusive and self._busy:
+                        deferred_slots.append(slot)
+                        continue
 
-                job.refresh_readiness()
+                    job.refresh_readiness()
 
-                if not job.is_runnable():
-                    # Job will never by ready
-                    logger.debug(f"Job {job.id[:7]} not runnable and removed from queue")
+                    if not job.is_runnable():
+                        logger.debug(f"Job {job.id[:7]} not runnable and removed from queue")
+                        try:
+                            job.save()
+                        except Exception:
+                            logger.exception("Failed to save non-runnable job %s", job.id[:7])
+                        self._finished[job.id] = job
+                        retired = True
+                        continue
+
+                    if not job.is_ready():
+                        deferred_slots.append(slot)
+                        continue
+
+                    checkout_timeout = job.resource_checkout_timeout()
+
                     try:
-                        job.save()
-                    except Exception:
-                        logger.exception("Failed to save non-runnable job %s", job.id[:7])
-                    self._finished[job.id] = job
-                    continue
+                        if checkout_timeout is None:
+                            acquired = self.rpool.checkout(slot.resources)
+                        else:
+                            acquired = self.rpool.checkout(slot.resources, timeout=checkout_timeout)
+                    except ResourceUnavailable:
+                        deferred_slots.append(slot)
+                        continue
 
-                if not job.is_ready():
-                    deferred_slots.append(slot)
-                    continue
+                    job.assign_resources(acquired)
+                    self._busy[job.id] = job
+                    if job.exclusive:
+                        logger.debug(f"Exclusive job {job.id[:7]} started, exclusive lock obtained")
+                        self.exclusive_job_id = job.id
 
-                checkout_timeout = job.resource_checkout_timeout()
+                    for slot in deferred_slots:
+                        heapq.heappush(self._heap, slot)
 
-                try:
-                    if checkout_timeout is None:
-                        acquired = self.rpool.checkout(slot.resources)
-                    else:
-                        acquired = self.rpool.checkout(slot.resources, timeout=checkout_timeout)
-                except ResourceUnavailable:
-                    deferred_slots.append(slot)
-                    continue
+                    return job
 
-                job.assign_resources(acquired)
-                self._busy[job.id] = job
-                if job.exclusive:
-                    logger.debug(f"Exclusive job {job.id[:7]} started, exclusive lock obtained")
-                    self.exclusive_job_id = job.id
-
+                # Heap exhausted without finding a runnable job
                 for slot in deferred_slots:
                     heapq.heappush(self._heap, slot)
 
-                return job
+                if retired and deferred_slots:
+                    # A job retired during this pass (e.g. blocked by a failed dependency)
+                    # finishes the jobs that wait on it; those deferred before it was seen
+                    # may be ready now.
+                    continue
 
-            # Heap exhausted without finding a runnable job
-            for slot in deferred_slots:
-                heapq.heappush(self._heap, slot)
-
-            if deferred_slots:
-                self.alogger.emit(
-                    tuple(sorted(self._busy)),
-                    f"Queue busy: {len(deferred_slots)} deferred, "
-                    f"{len(self._busy)} running (ids={truncate(self._busy)})",
-                )
-                raise Busy
-            else:
+                if deferred_slots:
+                    self.alogger.emit(
+                        tuple(sorted(self._busy)),
+                        f"Queue busy: {len(deferred_slots)} deferred, "
+                        f"{len(self._busy)} running (ids={truncate(self._busy)})",
+                    )
+                    raise Busy
                 raise Empty
 
     def clear(self, status: str = "CANCELLED", reason: str | None = None, code: int = -1) -> None:

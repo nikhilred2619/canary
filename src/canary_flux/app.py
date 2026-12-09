@@ -31,21 +31,15 @@ class FluxOptions:
 
     flux_nodes: int | None = field(
         default=None,
-        flags=("--nodes",),
-        metavar="N",
-        help="Minimum number of nodes to request for the Flux allocation [default: auto]",
+        description="Minimum number of nodes to request for the Flux allocation [default: auto]",
     )
     flux_submit_args: list[str] = field(
         default_factory=list,
-        flags=("--submit-arg",),
-        metavar="ARG",
-        help="Additional argument passed to inner Flux/hpc_connect job submission; may be repeated",
+        description="Additional argument passed to inner Flux/hpc_connect job submission; may be repeated",
     )
     flux_alloc_args: list[str] = field(
         default_factory=list,
-        flags=("--alloc-arg",),
-        metavar="ARG",
-        help="Additional argument passed to Flux/hpc_connect allocation request; may be repeated",
+        description="Additional argument passed to Flux/hpc_connect allocation request; may be repeated",
     )
 
 
@@ -56,18 +50,22 @@ class FluxRunOptions(FluxOptions, RunOptions):
 
 def run(options: FluxRunOptions) -> int:
     """Run the selected jobs inside a Flux allocation; return the session's exit code."""
+    from . import FluxConductor
     from . import allocation_queue_timeout
     from . import allocation_time_limit
 
     install(options)
-    setattr(canary.config.options, "flux_direct_run", True)
+    # The jobs run in the flux exec processes, which get the setting back in their
+    # configuration.
+    canary.config.set("flux:exec_prefix", canary.config.pop("exec_prefix", None))
+    FluxConductor().register(canary.config.pluginmanager)
     logger.info(
         "[bold]Flux run requested[/]: nodes=%s, queue_timeout=%ss, time_limit=%ss",
         options.flux_nodes if options.flux_nodes is not None else "auto",
         allocation_queue_timeout(),
         allocation_time_limit(),
     )
-    return run_session(options)
+    return run_session(options, command="flux")
 
 
 def exec_job(spec_id: str, session: str) -> int:

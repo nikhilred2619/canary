@@ -336,7 +336,7 @@ def test_workspace_override_from_config_snapshot(tmp_path, monkeypatch):
     other.mkdir()
     monkeypatch.chdir(other)
     with canary.config.override():
-        canary.config.options.canary_dir = "project/canary.session"
+        canary.config.bootstrap["canary_dir"] = "project/canary.session"
         monkeypatch.setattr(canary.config, "invocation_dir", str(tmp_path))
         ws2 = Workspace.load()
     assert ws2.root == relocated
@@ -578,12 +578,11 @@ def test_create_workspace_renames_temp_dir_atomically(tmp_path, monkeypatch):
 
 def _create_with_plugins(anchor, plugins):
     """Create a workspace at *anchor* with config_mods carrying *plugins*."""
-    import argparse
 
     from _canary import config
 
     with config.override():
-        config._config.options = argparse.Namespace(config_mods={"plugins": list(plugins)})
+        config._config.bootstrap = {"config_mods": {"plugins": list(plugins)}}
         return Workspace.create(anchor)
 
 
@@ -623,7 +622,6 @@ def test_create_persists_directory_plugin_as_name_plus_parent_path(tmp_path):
 
 
 def test_create_does_not_persist_session_plugins(tmp_path):
-    import argparse
 
     from _canary import config
 
@@ -631,9 +629,7 @@ def test_create_does_not_persist_session_plugins(tmp_path):
     proj.mkdir()
 
     with config.override():
-        config._config.options = argparse.Namespace(
-            config_mods={"debug": True}, session_plugins=["mypkg.hooks"]
-        )
+        config._config.bootstrap = {"config_mods": {"debug": True}, "plugins": ["mypkg.hooks"]}
         Workspace.create(proj)
 
     cfg = json.loads((proj / ".canary" / "config.json").read_text())

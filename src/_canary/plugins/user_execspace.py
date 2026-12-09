@@ -14,7 +14,7 @@ is left in place; its lifetime is up to the user or the system providing it.
 The feature is implemented entirely with hooks:
 
 ``canary_addoption``
-    Registers ``--exec-prefix`` on ``canary run``.
+    Registers ``--exec-prefix`` on ``canary run``; it sets ``exec_prefix``.
 
 ``canary_runtests_start``
     Redirects each job's :class:`~_canary.core.execspace.ExecutionSpace` so
@@ -39,15 +39,22 @@ prefix from colliding.  Environment variables and ``~`` in the prefix are
 expanded in the process that runs the jobs, so a quoted ``'$USER'`` resolves on
 the execution host.
 
-The redirect applies to the process in which ``canary_runtests_start`` fires
-with the option set.  A plugin that replaces ``canary_runtests`` to dispatch
-jobs to another process or host is responsible for forwarding
-``exec_prefix`` to the process that executes the jobs and clearing it locally.
+The prefix is the ``exec_prefix`` setting: ``--exec-prefix`` sets it for one
+run, ``CANARY_EXEC_PREFIX`` or a configuration file otherwise.  The redirect
+applies to the process in which ``canary_runtests_start`` fires with it set, and
+to a process that runs one job on its own (``canary exec``), which wraps the job
+in :func:`exec_prefix_redirect`.  A plugin that replaces ``canary_runtests`` to
+dispatch jobs to another process or host moves the setting aside in its own
+configuration (``config.pop``) and puts it back in the configuration of the
+processes that execute the jobs.
 """
 
 import dataclasses
 import os
 import shutil
+from collections.abc import Callable
+from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import Any
@@ -59,14 +66,15 @@ from ..util.hash import hashit
 from .hookspec import hookimpl
 
 if TYPE_CHECKING:
-    from ..config.argparsing import Parser
+    from ..cli.argparsing import Parser
+    from ..config import Config
     from ..core.job import Job
     from ..execution.runtest import Runner
 
 
 logger = logging.get_logger(__name__)
 
-#: Environment variable providing a default for ``--exec-prefix``.
+#: Environment variable that sets ``exec_prefix``.
 EXEC_PREFIX_ENV = "CANARY_EXEC_PREFIX"
 
 #: Job variables whose leading entry is the job's execution directory
@@ -108,12 +116,18 @@ def add_exec_prefix_option(parser: "Parser", command: str | list[str]) -> None:
         metavar="PATH",
         command=command,
         group="execution location",
-        default=os.getenv(EXEC_PREFIX_ENV) or None,
+        config="exec_prefix",
         help="Execute jobs below PATH (e.g. a node-local RAM disk or burst buffer) and copy "
         "their results back to the session directory when the session finishes. "
         "Environment variables in PATH are expanded when the jobs run "
         f"[default: ${EXEC_PREFIX_ENV}]",
     )
+
+
+@hookimpl
+def canary_addconfig(config: "Config") -> None:
+    schema = {"type": ["string", "null"]}
+    config.add_section("exec_prefix", schema, env={EXEC_PREFIX_ENV: "exec_prefix"})
 
 
 @hookimpl
@@ -142,14 +156,58 @@ def session_exec_root(prefix: Path, workspace_root: Path, session: str) -> Path:
 @hookimpl(tryfirst=True)
 def canary_runtests_start(runner: "Runner") -> None:
     global _state
-    raw = config.getoption("exec_prefix")
+    raw = config.get("exec_prefix")
     if not raw:
         return
     if _state is not None:
         raise RuntimeError("--exec-prefix: a redirected session is already active")
-    prefix = resolve_prefix(str(raw))
-    root = session_exec_root(prefix, runner.context.root, runner.session)
-    for job in runner.jobs:
+    _state = _redirect(
+        runner.jobs,
+        raw=str(raw),
+        workspace_root=runner.context.root,
+        session=runner.session,
+        cache_dir=runner.context.cache_dir,
+    )
+
+
+@hookimpl(tryfirst=True)
+def canary_runtests_finish(runner: "Runner") -> None:
+    global _state
+    state, _state = _state, None
+    if state is not None:
+        _copy_back_and_restore(state, record=runner.context.record)
+
+
+@contextmanager
+def exec_prefix_redirect(
+    jobs: list["Job"], *, workspace_root: Path, session: str, cache_dir: Path
+) -> Generator[None, None, None]:
+    """Run *jobs* below ``exec_prefix``, if it is set, while the context is active.
+
+    For a process that runs jobs itself without a session runner (``canary exec``),
+    where ``canary_runtests_start`` does not fire.  On exit each job's directory is
+    copied back and the job is saved with its session directory paths.  If the
+    process is killed first, the job's outputs stay below the prefix.
+    """
+    raw = config.get("exec_prefix")
+    if not raw:
+        yield
+        return
+    state = _redirect(
+        jobs, raw=str(raw), workspace_root=workspace_root, session=session, cache_dir=cache_dir
+    )
+    try:
+        yield
+    finally:
+        _copy_back_and_restore(state, record=None)
+
+
+def _redirect(
+    jobs: list["Job"], *, raw: str, workspace_root: Path, session: str, cache_dir: Path
+) -> _State:
+    prefix = resolve_prefix(raw)
+    root = session_exec_root(prefix, workspace_root, session)
+    for job in jobs:
         host_dir = Path(job.workspace.dir).absolute()
         if _is_relative_to(root, host_dir) or _is_relative_to(host_dir, root):
             raise ValueError(
@@ -167,12 +225,12 @@ def canary_runtests_start(runner: "Runner") -> None:
     # workspace root to the workspace tag.  That walk fails below the prefix, so
     # pin the cache location for this process and the workers it spawns.
     saved = os.environ.get("CANARY_CACHE_DIR")
-    set_cache_env = saved is None and not config.get("run:cache:dir")
+    set_cache_env = saved is None and not config.get("cache:dir")
     if set_cache_env:
-        os.environ["CANARY_CACHE_DIR"] = str(runner.context.cache_dir)
+        os.environ["CANARY_CACHE_DIR"] = str(cache_dir)
 
     redirects: list[_Redirect] = []
-    for job in runner.jobs:
+    for job in jobs:
         host_root = Path(job.workspace.root)
         host_dir = Path(job.workspace.dir)
         job.workspace.root = root
@@ -182,18 +240,13 @@ def canary_runtests_start(runner: "Runner") -> None:
         redirects.append(
             _Redirect(job=job, host_root=host_root, host_dir=host_dir, exec_dir=exec_dir)
         )
-    _state = _State(
+    logger.info(f"[bold]Executing[/] {len(redirects)} jobs below {root}")
+    return _State(
         root=root, redirects=redirects, saved_cache_env=saved, set_cache_env=set_cache_env
     )
-    logger.info(f"[bold]Executing[/] {len(redirects)} jobs below {root}")
 
 
-@hookimpl(tryfirst=True)
-def canary_runtests_finish(runner: "Runner") -> None:
-    global _state
-    state, _state = _state, None
-    if state is None:
-        return
+def _copy_back_and_restore(state: _State, *, record: Callable[["Job"], None] | None) -> None:
     try:
         for redirect in state.redirects:
             try:
@@ -204,13 +257,13 @@ def canary_runtests_finish(runner: "Runner") -> None:
                     f"{redirect.exec_dir} to {redirect.host_dir}: {e}"
                 )
             finally:
-                _restore(redirect, runner)
+                _restore(redirect, record)
     finally:
         if state.set_cache_env:
             os.environ.pop("CANARY_CACHE_DIR", None)
 
 
-def _restore(redirect: _Redirect, runner: "Runner") -> None:
+def _restore(redirect: _Redirect, record: Callable[["Job"], None] | None) -> None:
     job = redirect.job
     job.workspace.root = redirect.host_root
     _replace_dir_variables(job, old=redirect.exec_dir, new=redirect.host_dir)
@@ -221,8 +274,10 @@ def _restore(redirect: _Redirect, runner: "Runner") -> None:
             job.save()
         except Exception:
             logger.debug(f"Failed to save {job.display_name()} after copy-back", exc_info=True)
+    if record is None:
+        return
     try:
-        runner.context.record(job)
+        record(job)
     except Exception:
         logger.debug(f"Failed to record {job.display_name()}", exc_info=True)
 

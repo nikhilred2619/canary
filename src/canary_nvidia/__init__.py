@@ -50,21 +50,22 @@ MIG_PARENTS_PROPERTY = "nvidia_mig_parents"
 def canary_resource_pool_update(config: "canary.Config", pool: "canary.ResourcePool") -> None:
     """Fill local-node GPU resources from the selected GPU backend.
 
-    GPU backend discovery is local-node discovery, so this hook populates the
-    first node's resources. Multi-node/HPC plugins can replace or populate nodes
-    separately.
+    GPU discovery is local-node discovery: it fills a single-node pool that has no
+    GPUs, and leaves a multi-node (HPC) pool and one whose GPUs are set alone.
     """
-    node = pool.first_node()
-    # File-backed and batch pools may already contain MIG devices. Validate
-    # every node, and replace the specs through the mutator so the core's
-    # cached constraint metadata is refreshed after deriving MIG constraints.
+    # File-backed and configured pools may already contain MIG devices on any node.
+    # Validate every node before the single-node guard below, and replace the specs
+    # through the mutator so the core's cached constraint metadata is refreshed.
     for each in pool.nodes:
         gpus = each.get_resource("gpus") or []
         if any(_is_mig(gpu) for gpu in gpus):
             specs = copy.deepcopy(gpus)
             _add_mig_constraints(specs)
             each.set_resource("gpus", specs)
-    if node.has_resource("gpus") and node.get_resource("gpus"):
+    if len(pool.nodes) != 1:
+        return
+    node = pool.first_node()
+    if node.get_resource("gpus"):
         return
     result = _nvidia_smi_discover(config)
     if result is None:

@@ -13,18 +13,20 @@ describes the packages named here.
 
 .. code-block:: text
 
-   main.main                             build the parser (canary_addcommand, canary_addoption),
-     |                                   parse argv, canary_configure
+   main.main                             lifecycle.load (-C, --canary-dir, -p), build the parser
+     |                                   (canary_addcommand, canary_addoption), parse argv,
+     |                                   lifecycle.configure (-f, -c, -v, ...), app.start
+     |                                   (canary_configure)
    cli/run.py  Run.execute               from_namespace(RunOptions, args)
      |
    app.run(RunOptions)                   app/run.py
-     |  install(options)                 fields -> config.options (config.getoption)
+     |  apply_settings(options)          --timeout, --style, --copy-all-resources -> config
      |  resolve_request                  pathspec -> scan paths | spec ids | view paths
      |  open_workspace / wipe_workspace
      |  _resolve_specs                   Engine.collect (generation: generators -> JobSpecs,
      |                                   cached in the database), then select / filters
      v
-   Engine(workspace).run(specs, only=..., view_t=...)        engine/engine.py
+   Engine(workspace).run(specs, only=..., view_t=..., request=RunRequest(...))
      |
      |-- prepare -> Session
      |     build_jobs                    engine.jobs.construct_jobs: specs + latest results -> Jobs

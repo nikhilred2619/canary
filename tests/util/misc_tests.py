@@ -5,8 +5,6 @@
 """Tests for _canary.util.misc — pure utility functions."""
 
 import gc
-from argparse import Namespace
-from types import SimpleNamespace
 
 import pytest
 
@@ -14,7 +12,6 @@ from _canary.util.misc import argsort
 from _canary.util.misc import boolean
 from _canary.util.misc import dedup
 from _canary.util.misc import digits
-from _canary.util.misc import ns2dict
 from _canary.util.misc import partition
 from _canary.util.misc import paused_gc
 
@@ -60,45 +57,6 @@ def test_boolean_empty_string_is_truthy():
     # the implementation calls: arg.lower() not in ("0","off","false","no")
     # "" is not in that set → True. This is intentional behaviour.
     assert boolean("") is True
-
-
-# ---------------------------------------------------------------------------
-# ns2dict
-# ---------------------------------------------------------------------------
-
-
-def test_ns2dict_simple_namespace():
-    ns = SimpleNamespace(a=1, b="hello")
-    d = ns2dict(ns)
-    assert d == {"a": 1, "b": "hello"}
-
-
-def test_ns2dict_argparse_namespace():
-    ns = Namespace(x=10, y=20)
-    d = ns2dict(ns)
-    assert d == {"x": 10, "y": 20}
-
-
-def test_ns2dict_nested():
-    inner = SimpleNamespace(c=3)
-    outer = SimpleNamespace(a=1, b=inner)
-    d = ns2dict(outer)
-    assert d == {"a": 1, "b": {"c": 3}}
-
-
-def test_ns2dict_deeply_nested():
-    deep = SimpleNamespace(z=99)
-    mid = SimpleNamespace(y=deep)
-    top = SimpleNamespace(x=mid)
-    d = ns2dict(top)
-    assert d == {"x": {"y": {"z": 99}}}
-
-
-def test_ns2dict_non_namespace_values_unchanged():
-    ns = SimpleNamespace(lst=[1, 2, 3], tup=(4, 5))
-    d = ns2dict(ns)
-    assert d["lst"] == [1, 2, 3]
-    assert d["tup"] == (4, 5)
 
 
 # ---------------------------------------------------------------------------

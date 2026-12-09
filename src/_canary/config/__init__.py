@@ -24,7 +24,12 @@ if typing.TYPE_CHECKING:
     add_section = _config.add_section
     get = _config.get
     set = _config.set
+    pop = _config.pop
     data = _config.data
+    bootstrap = _config.bootstrap
+    file = _config.file
+    save = _config.save
+    snapshot = _config.snapshot
     write_new = _config.write_new
 
 
@@ -34,28 +39,48 @@ def ensure_loaded() -> None:
         _config = Config.factory()
 
 
+def set_bootstrap(options: dict[str, typing.Any]) -> None:
+    """Keep *options*, those canary was set up with, for the code that reads them."""
+    ensure_loaded()
+    assert _config is not None
+    _config.bootstrap = options
+
+
+def set_options(options: typing.Any) -> None:
+    """Make *options*, the parsed command line, what ``getoption`` answers."""
+    ensure_loaded()
+    assert _config is not None
+    _config.options = options
+
+
+def set_operation(options: typing.Mapping[str, typing.Any]) -> None:
+    """Make *options*, the running operation's by field name, what ``getoption`` answers
+    first."""
+    ensure_loaded()
+    assert _config is not None
+    _config.operation = dict(options)
+
+
 def load_snapshot(snapshot: dict[str, typing.Any]) -> None:
     global _config
     _config = None
     _config = Config.from_snapshot(snapshot)
 
 
-def get_timeout_option(name: str, default: float | None = None) -> float | None:
+def get_timeout(name: str, default: float | None = None) -> float | None:
+    """The ``timeout:<name>`` setting, which ``--timeout name=T`` sets for a run."""
     ensure_loaded()
     assert _config is not None
-    timeouts = _config.getoption("timeout") or {}
-    return timeouts.get(name, default)
+    value = _config.get(f"timeout:{name}")
+    return default if value is None else float(value)
+
+
+#: The former name of :func:`get_timeout`.
+get_timeout_option = get_timeout
 
 
 def timeout_multiplier() -> float:
-    ensure_loaded()
-    assert _config is not None
-    if cli_timeouts := _config.getoption("timeout"):
-        if t := cli_timeouts.get("multiplier"):
-            return float(t)
-    if t := _config.get("run:timeout:multiplier"):
-        return float(t)
-    return 1.0
+    return get_timeout("multiplier") or 1.0
 
 
 def __getattr__(name: str) -> typing.Any:

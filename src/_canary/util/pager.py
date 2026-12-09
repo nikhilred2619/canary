@@ -13,12 +13,11 @@ when to page.  This module unifies that logic behind :func:`page` and
 Paging is disabled when any of the following is true:
 
 1. stdout is not a TTY (piped/redirected output is never paged),
-2. the global ``--no-pager`` flag was passed (``config.getoption("no_pager")``),
-3. the ``config:no_pager`` config key is set,
-4. the ``CANARY_NO_PAGER`` environment variable is set to a truthy value.
+2. the ``CANARY_NO_PAGER`` environment variable is set to a truthy value,
+3. the caller passes ``no_pager=True`` (the CLI passes the ``no_pager`` configuration
+   key, which ``--no-pager`` sets).
 
-The resolution order mirrors :func:`_canary.core.job.find_cache_dir`: environment
-variable first, then config/flag.
+The environment variable wins over *no_pager*, either way.
 """
 
 import os
@@ -32,44 +31,36 @@ if TYPE_CHECKING:
 _TRUTHY = {"1", "true", "yes", "on"}
 
 
-def paging_disabled() -> bool:
+def paging_disabled(no_pager: bool = False) -> bool:
     """Return True when paging should be suppressed regardless of content size.
 
-    Checks, in order: the ``CANARY_NO_PAGER`` environment variable, the global
-    ``--no-pager`` command-line flag, and the ``config:no_pager`` config key.
+    The ``CANARY_NO_PAGER`` environment variable decides if it is set; else *no_pager*.
     """
     raw = os.environ.get("CANARY_NO_PAGER")
     if raw is not None:
         return raw.strip().lower() in _TRUTHY
-
-    # Imported lazily to avoid a circular import at module load time.
-    from .. import config
-
-    if config.getoption("no_pager"):
-        return True
-    if config.get("no_pager"):
-        return True
-    return False
+    return no_pager
 
 
-def should_page(line_count: int | None = None) -> bool:
+def should_page(line_count: int | None = None, *, no_pager: bool = False) -> bool:
     """Return True when output should be paged.
 
     Args:
         line_count: Number of lines the output will occupy.  When provided,
             paging is only requested if the content is taller than the
             terminal.  When ``None``, only the TTY/opt-out checks apply.
+        no_pager: Do not page (see :func:`paging_disabled`).
     """
     if not sys.stdout.isatty():
         return False
-    if paging_disabled():
+    if paging_disabled(no_pager):
         return False
     if line_count is not None:
         return line_count > shutil.get_terminal_size().lines
     return True
 
 
-def page(text: str) -> None:
+def page(text: str, *, no_pager: bool = False) -> None:
     """Page *text* through the system pager, or write it directly.
 
     Paging is used only when stdout is an interactive terminal, paging has not
@@ -77,7 +68,7 @@ def page(text: str) -> None:
     text is written straight to stdout (with a trailing newline if missing).
     """
     line_count = text.count("\n") + 1
-    if should_page(line_count):
+    if should_page(line_count, no_pager=no_pager):
         import pydoc
 
         pydoc.pager(text)
@@ -87,7 +78,9 @@ def page(text: str) -> None:
             sys.stdout.write("\n")
 
 
-def page_rich(console: "rich.console.Console", renderable: object, line_count: int) -> None:
+def page_rich(
+    console: "rich.console.Console", renderable: object, line_count: int, *, no_pager: bool = False
+) -> None:
     """Print a rich *renderable* to *console*, paging when appropriate.
 
     Args:
@@ -95,8 +88,9 @@ def page_rich(console: "rich.console.Console", renderable: object, line_count: i
         renderable: Any rich-printable object (table, group, columns, ...).
         line_count: Estimated height of the renderable, used to decide whether
             paging is warranted.
+        no_pager: Do not page (see :func:`paging_disabled`).
     """
-    if should_page(line_count):
+    if should_page(line_count, no_pager=no_pager):
         with console.pager():
             console.print(renderable)
     else:

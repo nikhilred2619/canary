@@ -39,20 +39,28 @@ Set test timeouts based on :ref:`keywords<directive-keywords>`.  The ``fast`` an
 .. code-block:: yaml
 
   timeout:
-    fast: T  # (number or str) default: 30s
-    long: T  # (number or str) default: 10m
+    fast: T  # (number or str) default: 2m
+    long: T  # (number or str) default: 15m
     default: T  # (number or str) default: 5m
+    multiplier: X  # (number) default: 1, scales every test timeout
+    session: T  # (number or str) default: -1 (no limit), for the whole session
+
+A test's timeout is ``timeout:all`` if it is set, else the timeout of the test's first
+keyword that has one, else ``timeout:default``.  A ``CANARY_TIMEOUT_<KEY>`` environment
+variable sets ``timeout:<key>``, for example ``CANARY_TIMEOUT_DEFAULT=10m``, and
+``--timeout KEY=T`` sets it for one run (``--timeout all=T``, or ``*=T``, sets
+``timeout:all``).
 
 .. note::
 
-  Users can specify custom timeouts associated with keywords by adding them to the ``test:timeout`` configuration. For instance, to set a timeout of 1 second for tests labeled with the ``unit_test`` keyword, simply define the ``test:timeout:unit_test`` setting as follows:
+  Users can specify custom timeouts associated with keywords by adding them to the ``timeout`` configuration. For instance, to set a timeout of 1 second for tests labeled with the ``unit_test`` keyword, simply define the ``timeout:unit_test`` setting as follows:
 
   .. code-block:: yaml
 
      timeout:
        unit_test: 1s
 
-  The same can be accomplished on the command line: ``canary -c test:timeout:unit_test:1s ...``.
+  The same can be accomplished on the command line: ``canary -c timeout:unit_test:1s ...``.
 
 environment
 -----------
@@ -104,24 +112,41 @@ The view controls how ``TestResults/`` is populated after each run:
   ``passed`` (write only passing job results)
 
 
-run
----
+console_style
+-------------
 
 .. code-block:: yaml
 
-   run:
-     default_tag: ':all:'
-     timeout:
-       str: T
-     cache:
-       dir: null  # (str or null) explicit path to the job result cache directory
+   console_style:
+     name: short  # (short or long) how jobs are named on the console
+     live: true  # (bool) update the console live while jobs run
 
-The ``run.cache.dir`` setting specifies an explicit directory for the per-job result cache (used for
+``--style key=value`` sets it for one run.
+
+copy_all_resources
+------------------
+
+.. code-block:: yaml
+
+   copy_all_resources: false  # (bool) copy a test's resources into its job directory
+
+When true, resources a test would link are copied instead.  ``--copy-all-resources``
+sets it for one run.
+
+cache
+-----
+
+.. code-block:: yaml
+
+   cache:
+     dir: null  # (str or null) explicit path to the job result cache directory
+
+The ``cache:dir`` setting specifies an explicit directory for the per-job result cache (used for
 runtime history and staleness detection).  When set, it takes precedence over automatic workspace
 discovery.  The full resolution order is:
 
 1. ``CANARY_CACHE_DIR`` environment variable
-2. ``run.cache.dir`` configuration key
+2. ``cache:dir`` configuration key
 3. Walk up the directory tree from the workspace for a ``WORKSPACE.TAG`` sentinel, then use
    ``<dir>/cache``
 4. Fall back to ``.canary/cache`` relative to the current directory
@@ -129,3 +154,64 @@ discovery.  The full resolution order is:
 This is primarily useful when multiple workspaces or HPC batch jobs share a single cache directory
 on a network filesystem.  See :ref:`basics-runtimes` for details on cache locking and concurrent
 access.
+
+.. deprecated:: 26.12.8
+
+   The ``run`` section.  ``run:timeout`` and ``run:cache`` are read as ``timeout`` and
+   ``cache``, with a warning; ``run:default_tag`` is ignored, and a run that names no
+   tests runs every test.  The section will be removed in a later release.
+
+exec_prefix
+-----------
+
+.. code-block:: yaml
+
+   exec_prefix: /dev/shm/$USER  # (str or null) execute jobs below this path
+
+``exec_prefix`` executes each job below the given path (for example a node-local RAM disk
+or a burst buffer) and copies its results back to the session directory when the session
+finishes.  ``--exec-prefix`` sets it for one run and ``CANARY_EXEC_PREFIX`` overrides the
+configuration files.  Environment variables in it are expanded where the jobs run, so
+``'$SLURM_JOB_ID'`` resolves in the batch.  Under ``canary hpc run`` the jobs run in the
+batches: the parent keeps the setting under ``hpc:exec_prefix``, and each batch's
+configuration puts it back.  ``canary flux run`` likewise keeps it under
+``flux:exec_prefix`` for the ``canary flux exec`` processes that run its jobs.  A job run on
+its own with ``canary exec`` runs below the prefix too, and is copied back when it finishes.
+
+history
+-------
+
+Whether runs read and write the job history (the per-job runtimes used to estimate
+job durations):
+
+.. code-block:: yaml
+
+   history:
+     mode: rw  # none (no access), r (read only), w (write only), or rw (default)
+
+``--history-mode`` sets it for one run, and the ``CANARY_HISTORY_MODE`` environment
+variable (or ``CANARY_DISABLE_HISTORY=1``, for ``none``) overrides the configuration
+files.
+
+resource_pool
+-------------
+
+The resource pool, in the shape a ``--resource-pool-file`` holds.  When the section
+defines ``nodes``, that is the pool; otherwise canary detects it (or a plugin, such as an
+HPC backend, supplies it):
+
+.. code-block:: yaml
+
+   resource_pool:
+     allow_multinode: false
+     nodes:
+     - id: [node-0, node-1]  # one identical node per id
+       resources:
+         cpus: [{id: "0", slots: 1}, {id: "1", slots: 1}]
+
+A source that defines ``nodes`` replaces the pool of the sources below it.  ``-r
+TYPE=N``, ``-r file=PATH`` (``--resource-pool-file``) and ``--enable-hyperthreads``
+are not settings: they request the pool of one invocation, in place of the configured
+one, and ``--oversubscribe TYPE=N`` multiplies the slots of whichever pool is built.  An
+HPC backend defines the pool itself, so ``canary hpc run`` refuses a configured pool and
+an ``-r`` pool.

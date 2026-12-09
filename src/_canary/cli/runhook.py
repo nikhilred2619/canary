@@ -3,13 +3,14 @@
 # SPDX-License-Identifier: MIT
 
 import argparse
+import typing
 from typing import TYPE_CHECKING
 
 from ..plugins.hookspec import hookimpl
 from .base import CanarySubcommand
 
 if TYPE_CHECKING:
-    from ..config.argparsing import Parser
+    from .argparsing import Parser
 
 
 @hookimpl
@@ -32,12 +33,31 @@ class RunHook(CanarySubcommand):
 
     def setup_parser(self, parser: "Parser") -> None:
         from .. import app
-        from ..app.options import add_arguments
+        from ..app.options import description
+        from ..app.runhook import StrategyType
 
         sub = parser.add_subparsers(dest="runhook_command", metavar="HOOK")
 
         finish = sub.add_parser("canary_runtest_finish", help="Replay the per-job finish hook")
-        add_arguments(finish, app.RunHookOptions)
+        finish.add_argument(
+            "-k",
+            dest="keywords",
+            action="append",
+            metavar="expression",
+            help=description(app.RunHookOptions, "keywords"),
+        )
+        finish.add_argument(
+            "--only",
+            dest="only",
+            choices=typing.get_args(StrategyType),
+            help=description(app.RunHookOptions, "only"),
+        )
+        finish.add_argument(
+            "--session",
+            dest="session",
+            default="latest",
+            help=description(app.RunHookOptions, "session"),
+        )
         finish.add_argument(
             "items",
             nargs="*",
@@ -56,7 +76,7 @@ class RunHook(CanarySubcommand):
 
     def execute(self, args: argparse.Namespace) -> int:
         from .. import app
-        from ..app.options import from_namespace
+        from .options import from_namespace
 
         if args.runhook_command == "canary_runtest_finish":
             return app.run_finish_hook(from_namespace(app.RunHookOptions, args))

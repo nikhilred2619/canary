@@ -7,7 +7,7 @@ import argparse
 import pytest
 
 import canary_flux
-from _canary.config.argparsing import Parser
+from _canary.cli.argparsing import Parser
 
 
 def test_flux_command_dispatch_run(monkeypatch):
@@ -82,7 +82,7 @@ def test_flux_run_parser_defaults_and_time_parsing(monkeypatch):
         ]
     )
 
-    assert args.flux_direct_run is True
+    assert not hasattr(args, "flux_direct_run")
     assert set(args.timeout) == {"queue=20m", "allocation=1h"}
     assert args.flux_nodes == 3
     assert args.workers == 7
@@ -90,13 +90,13 @@ def test_flux_run_parser_defaults_and_time_parsing(monkeypatch):
     assert args.paths == ["some/path"]
 
 
-def test_flux_exec_parser_sets_flux_exec_and_disables_direct_run():
+def test_flux_exec_parser():
     parser = Parser()
     canary_flux.FluxExec.setup_parser(parser)
 
     args = parser.parse_args(["--session", "session-1", "abc123"])
 
-    assert args.flux_exec is True
-    assert args.flux_direct_run is False
+    assert not hasattr(args, "flux_exec")
+    assert not hasattr(args, "flux_direct_run")
     assert args.session == "session-1"
     assert args.spec == "abc123"

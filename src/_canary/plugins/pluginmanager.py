@@ -68,17 +68,18 @@ class CanaryPluginManager(pluggy.PluginManager):
 
     def register_builtins(self):
         from .. import api
-        from .. import cli
+        from ..cli import commands
         from ..execution import launcher
         from ..execution import runtest
         from ..generation import collect
         from ..generation import generate
+        from ..history import hooks as history_hooks
         from ..resource_pool import hooks as rp_hooks
         from . import hooks
         from . import selection
         from . import user_execspace
 
-        for subcommand in cli.plugins:
+        for subcommand in commands.plugins:
             name = subcommand.__name__.split(".")[-1].lower()
             self.register(subcommand, name=f"command.{name}")
         self.register(collect, "builtin.collect")
@@ -87,6 +88,7 @@ class CanaryPluginManager(pluggy.PluginManager):
         self.register(launcher, "builtin.launcher")
         self.register(runtest, "builtin.runtest")
         self.register(rp_hooks, "builtin.resource_pool")
+        self.register(history_hooks, "builtin.history")
         self.register(selection, "builtin.select")
         self.register(user_execspace, "builtin.user_execspace")
         self.register(api, "builtin.api")
@@ -122,6 +124,11 @@ class CanaryPluginManager(pluggy.PluginManager):
         directory to prepend to ``sys.path`` before import.
         """
         name = spec["name"]
+        if name.startswith("no:"):
+            blocked = name[3:]
+            self.unregister(name=blocked)
+            self.set_blocked(blocked)
+            return
         if self.is_blocked(name):
             return
 

@@ -108,12 +108,12 @@ def test_validate_passes_duration_only():
 
 
 def test_dist_run_parses_to_dist_run_options():
-    from _canary.api.work import parser
-    from _canary.app.options import from_namespace
+    from _canary.cli.options import from_namespace
+    from _canary.testing import cli_parser
 
     argv = ["dist", "run", "--server-url", "http://h", "--tags", "a, b", "--tags", "c"]
     argv += ["--batch-duration", "2m", "-E", "SPAM=eggs", "-k", "fast", "tests"]
-    options = from_namespace(DistRunOptions, parser().parse_args(argv))
+    options = from_namespace(DistRunOptions, cli_parser().parse_args(argv))
     assert options.dist_server_url == "http://h"
     assert options.dist_tags == ["a", "b", "c"]
     assert options.dist_batch_duration == 120.0

@@ -10,9 +10,10 @@ from typing import TYPE_CHECKING
 from ..plugins.hookspec import hookimpl
 from ..util import logging
 from .base import CanarySubcommand
+from .collect import add_collect_arguments
 
 if TYPE_CHECKING:
-    from ..config.argparsing import Parser
+    from .argparsing import Parser
 
 logger = logging.get_logger(__name__)
 
@@ -28,12 +29,23 @@ class Select(CanarySubcommand):
     description = "Create tagged selection of tests"
 
     def setup_parser(self, parser: "Parser") -> None:
-        from ..app.options import add_arguments
-        from ..app.selection import GROUP
+        from ..app.options import description
         from ..app.selection import SelectOptions
 
-        add_arguments(parser, SelectOptions)
+        add_collect_arguments(parser)
+        add_selection_arguments(parser)
         group = parser.get_group(GROUP)
+        group.add_argument(
+            "--from", dest="from_tag", metavar="tag", help=description(SelectOptions, "from_tag")
+        )
+        group.add_argument(
+            "-r",
+            "--from-root",
+            dest="from_root",
+            action="append",
+            metavar="root",
+            help=description(SelectOptions, "from_root"),
+        )
         group.add_argument(
             "-d", "--delete", dest="delete_tag", action="store_true", help="Delete tag"
         )
@@ -50,7 +62,7 @@ class Select(CanarySubcommand):
 
     def execute(self, args: "argparse.Namespace") -> int:
         from .. import app
-        from ..app.options import from_namespace
+        from .options import from_namespace
 
         if args.delete_tag:
             app.delete_selection(args.tag)
@@ -60,3 +72,37 @@ class Select(CanarySubcommand):
             app.select(from_namespace(app.SelectOptions, args))
             logger.info(f"To run this selection execute '[bold]canary run {args.tag}[/]'")
         return 0
+
+
+GROUP = "test spec selection"
+
+
+def add_selection_arguments(parser: "Parser") -> None:
+    """Add the arguments of :class:`~_canary.app.selection.SelectionFilters`' fields."""
+    from ..app.options import description
+    from ..app.selection import SelectionFilters
+
+    group = parser.get_group(GROUP)
+    group.add_argument(
+        "-k",
+        dest="keywords",
+        action="append",
+        metavar="expression",
+        help=description(SelectionFilters, "keywords"),
+    )
+    group.add_argument(
+        "--owner",
+        dest="owners",
+        action="append",
+        metavar="owner",
+        help=description(SelectionFilters, "owners"),
+    )
+    group.add_argument(
+        "-p",
+        dest="parameter",
+        metavar="expression",
+        help=description(SelectionFilters, "parameter"),
+    )
+    group.add_argument(
+        "--regex", dest="regex", metavar="regex", help=description(SelectionFilters, "regex")
+    )

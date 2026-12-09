@@ -10,12 +10,13 @@
 from typing import Any
 
 from .. import config
-from ..config.schemas import capabilities_provider_schema
-from ..config.schemas import skills_provider_schema
+from ..config.schemas import CAPABILITIES_PROVIDER
+from ..config.schemas import SKILLS_PROVIDER
 from ..util.query_data import display_query_prefix
 from ..util.query_data import iter_skill_objects
 from ..util.query_data import list_json_object_paths
 from ..util.query_data import query_json
+from ..util.schema import validate
 
 
 def capabilities(query: str = ".", *, list_keys: bool = False) -> Any:
@@ -153,26 +154,18 @@ def build_skills_tree() -> dict[str, Any]:
 
 def normalize_capabilities_provider(payload: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     """Validate and normalize one capabilities provider payload."""
-    document = capabilities_provider_schema.validate(payload)
-    namespace = document["namespace"]
-    capabilities = document["capabilities"]
-
-    if not isinstance(capabilities, dict):
-        raise TypeError(f"Capabilities payload for namespace {namespace!r} must be an object")
-
-    return namespace, capabilities
+    validate(payload, CAPABILITIES_PROVIDER)
+    return payload["namespace"].strip(), payload["capabilities"]
 
 
 def normalize_skills_provider(payload: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     """Validate and normalize one skills provider payload."""
-    document = skills_provider_schema.validate(payload)
-    namespace = document["namespace"]
-    skills = document["skills"]
-
-    if not isinstance(skills, dict):
-        raise TypeError(f"Skills payload for namespace {namespace!r} must be an object")
-
-    return namespace, skills
+    validate(payload, SKILLS_PROVIDER)
+    skills = {
+        key: {**skill, "name": skill["name"].strip(), "description": skill["description"].strip()}
+        for key, skill in payload["skills"].items()
+    }
+    return payload["namespace"].strip(), skills
 
 
 def list_capability_paths(data: Any, query: str) -> list[str]:

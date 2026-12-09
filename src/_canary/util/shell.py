@@ -67,8 +67,7 @@ class Bash:
         dump = (
             "import os,sys;"
             f"sys.stdout.buffer.write({_ENV_MARKER!r});"
-            "sys.stdout.buffer.write(b'\\0'.join(k.encode()+b'='+v.encode() "
-            "for k,v in os.environ.items() if '\\0' not in v))"
+            "sys.stdout.buffer.write(b'\\0'.join(k+b'='+v for k,v in os.environb.items()))"
         )
         script = " ; ".join(
             [
@@ -108,10 +107,10 @@ class Bash:
             name, eq, value = entry.partition(b"=")
             if not eq or not name:
                 continue
-            key = name.decode("utf-8", errors="surrogateescape")
+            key = os.fsdecode(name)
             if key in _SKIP_VARS or key.startswith("__canary_"):
                 continue
-            environ[key] = value.decode("utf-8", errors="surrogateescape")
+            environ[key] = os.fsdecode(value)
         return environ
 
 

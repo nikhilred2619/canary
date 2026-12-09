@@ -19,7 +19,8 @@ Structure:
 """
 
 from .app import ExplorerModel
+from .app import launch
 from .app import run
 from .state import ExplorerState
 
-__all__ = ["run", "ExplorerModel", "ExplorerState"]
+__all__ = ["launch", "run", "ExplorerModel", "ExplorerState"]

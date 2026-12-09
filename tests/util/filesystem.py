@@ -99,3 +99,19 @@ def test_force_symlink_refuses_real_directory(tmp_path: Path) -> None:
 
     with pytest.raises(IsADirectoryError):
         force_symlink(str(src), str(dest))
+
+
+def test_which_never_takes_a_bare_name_from_the_current_directory(tmp_path, monkeypatch):
+    from _canary.util.filesystem import which
+
+    here = tmp_path / "here"
+    bin_dir = tmp_path / "bin"
+    for directory in (here, bin_dir):
+        directory.mkdir()
+        tool = directory / "tool"
+        tool.write_text("#!/bin/sh\nexit 0\n")
+        tool.chmod(0o755)
+    monkeypatch.chdir(here)
+    assert which("tool", path=[str(tmp_path / "empty")]) is None
+    assert which("tool", path=[str(bin_dir)]) == str(bin_dir / "tool")
+    assert which("./tool", path=[str(bin_dir)]) == str(here / "tool")

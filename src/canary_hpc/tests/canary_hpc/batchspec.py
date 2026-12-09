@@ -885,7 +885,7 @@ def test_wall_limit_multi_job_is_penalized_upper_bound(tmp_path, monkeypatch):
         assert batch.wall_limit() == BATCH_WALL_PENALTY * 25.0
 
 
-def test_wall_limit_does_not_apply_timeout_multiplier(tmp_path, monkeypatch):
+def test_wall_limit_does_not_multiply_the_runtime_estimate(tmp_path, monkeypatch):
     monkeypatch.setattr(canary_hpc.batchspec, "MIN_BATCH_WALL", 0.0)  # the formula, unfloored
     from _canary import config
 
@@ -894,9 +894,36 @@ def test_wall_limit_does_not_apply_timeout_multiplier(tmp_path, monkeypatch):
     batch = HPCBatch(spec=spec, workspace=ExecutionSpace(root=tmp_path, path=Path("batch")))
     with config.override():
         config.options.hpc_submit_args = []
-        config.options.timeout = {"multiplier": 4.0}
+        config.set("timeout:multiplier", 4.0)
         assert batch.wall_limit() == 1.25 * 25.0
         assert batch.total_timeout() == batch.queue_timeout + 1.25 * 25.0
+
+
+def test_wall_limit_single_job_is_its_multiplied_hard_limit(tmp_path, monkeypatch):
+    """Regression: with --timeout multiplier=3 a 20-minute job got a 20-minute wall limit,
+    so the scheduler killed it before canary's own limit of 60 minutes."""
+    monkeypatch.setattr(canary_hpc.batchspec, "MIN_BATCH_WALL", 0.0)  # the formula, unfloored
+    from _canary import config
+
+    job = FakeJob(id="j1", runtime=10.0)  # hard limit 40 s
+    batch = make_batch(tmp_path, [job])
+    with config.override():
+        config.options.hpc_submit_args = []
+        config.set("timeout:multiplier", 3.0)
+        assert batch.wall_limit() == 3.0 * job.timeout == 120.0
+
+
+def test_wall_limit_serial_cap_uses_the_multiplied_hard_limits(tmp_path, monkeypatch):
+    monkeypatch.setattr(canary_hpc.batchspec, "MIN_BATCH_WALL", 0.0)  # the formula, unfloored
+    from _canary import config
+
+    jobs = [FakeJob(id=f"j{i}", runtime=10.0) for i in range(2)]  # hard limit 40 s each
+    spec = BatchSpec(layout="flat", jobs=cast(list[Job], jobs), runtime_upper_bound=1000.0)
+    batch = HPCBatch(spec=spec, workspace=ExecutionSpace(root=tmp_path, path=Path("batch")))
+    with config.override():
+        config.options.hpc_submit_args = []
+        config.set("timeout:multiplier", 3.0)
+        assert batch.wall_limit() == 3.0 * 80.0
 
 
 def test_wall_limit_is_capped_at_serial_hard_limits(tmp_path, monkeypatch):

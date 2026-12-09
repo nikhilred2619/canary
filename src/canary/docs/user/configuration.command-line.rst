@@ -32,7 +32,7 @@ user configuration, use ``canary config set``:
 .. code-block:: console
 
    # Write to .canary/config.json (workspace-local)
-   canary config set --local run:timeout:default 600.0
+   canary config set --local timeout:default 600.0
 
    # Write to ~/.config/canary/config.yaml (user-global)
    canary config set --global plugins "[canary_hpc]"

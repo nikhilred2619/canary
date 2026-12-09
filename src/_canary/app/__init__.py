@@ -17,6 +17,11 @@ from .collect import collect
 from .exec_ import exec_job
 from .find import FindOptions
 from .find import find
+from .lifecycle import BootstrapOptions
+from .lifecycle import Context
+from .lifecycle import bootstrap
+from .lifecycle import shutdown
+from .lifecycle import start
 from .pathspec import classify_pathspec
 from .pathspec import resolve_pathspec
 from .queries import JobRecord
@@ -42,6 +47,11 @@ from .selection import rename_selection
 from .selection import select
 
 __all__ = [
+    "bootstrap",
+    "BootstrapOptions",
+    "Context",
+    "start",
+    "shutdown",
     "run",
     "RunOptions",
     "run_finish_hook",

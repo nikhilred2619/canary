@@ -17,7 +17,7 @@ from ..util.string import pluralize
 from .hookspec import hookimpl
 
 if TYPE_CHECKING:
-    from ..config.argparsing import Parser
+    from ..cli.argparsing import Parser
     from ..core.job import Job
     from ..core.jobspec import JobSpec
     from ..engine.selector import RuntimeSelector

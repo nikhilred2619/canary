@@ -115,8 +115,23 @@ def test_session_to_lock_data_includes_argv_and_config(tmp_path: Path, monkeypat
     data = session.to_lock_data()
 
     assert data["argv"] == ["canary", "run", "default"]
-    assert "config" in data
-    assert isinstance(data["config"], dict)
+    assert data["config"] == "config.json"  # the session's configuration file, not a copy
+
+
+def test_session_save_writes_its_configuration_once(tmp_path: Path) -> None:
+    import json
+
+    from _canary import config
+
+    session = make_session(tmp_path)
+    with config.override():
+        session.save()
+        assert config.file == str(session.config_file)
+        written = session.config_file.read_text()
+        config.set("debug", True)
+        session.save()
+    assert session.config_file.read_text() == written
+    assert "file" not in json.loads(written)
 
 
 def test_session_save_writes_plain_json_manifest(tmp_path: Path) -> None:

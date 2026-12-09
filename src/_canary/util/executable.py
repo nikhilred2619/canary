@@ -292,7 +292,7 @@ class _StreamHandler:
             self.name = getattr(self.stream, "name", "<file>")
         elif fp is str:
             self.temporary = self.owned = True
-            self.stream = tempfile.NamedTemporaryFile(mode="w+")
+            self.stream = tempfile.NamedTemporaryFile(mode="w+", errors="replace")
             self.name = self.stream.name
         elif isinstance(fp, (str, Path)):
             self.owned = True

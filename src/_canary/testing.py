@@ -23,6 +23,7 @@ from typing import Iterable
 from . import config as _config_module
 
 if TYPE_CHECKING:
+    from .cli.argparsing import Parser
     from .core.job import Job
     from .core.jobspec import JobSpec
 
@@ -57,8 +58,8 @@ class CanaryCommand:
 
         Keyword Args:
             env: Environment dict to use (defaults to a copy of ``os.environ``).
-            cpus: Override the ``resource_pool:cpus`` config value.
-            gpus: Override the ``resource_pool:gpus`` config value.
+            cpus: Request the pool's CPUs (``-r cpus=N``).
+            gpus: Request the pool's GPUs (``-r gpus=N``).
             debug: If ``True``, pass ``-d`` to the canary invocation.
 
         Returns:
@@ -70,6 +71,7 @@ class CanaryCommand:
         else:
             env.update(os.environ)
         env.pop("CANARYCFG64", None)
+        env.pop("CANARYCFGFILE", None)
         env["CANARY_DISABLE_KB"] = "1"
 
         cpus: int = -1
@@ -90,9 +92,9 @@ class CanaryCommand:
         if kwargs.pop("debug", False):
             cmd.append("-d")
         if cpus > 0:
-            cmd.extend(["-c", f"resource_pool:cpus:{cpus}"])
+            cmd.extend(["-r", f"cpus={cpus}"])
         if gpus > 0:
-            cmd.extend(["-c", f"resource_pool:gpus:{gpus}"])
+            cmd.extend(["-r", f"gpus={gpus}"])
         cmd.extend(self.default_args)
         cmd.append(self.command_name)
         cmd.extend(args)
@@ -120,6 +122,17 @@ class CanaryCommand:
         if check:
             cp.check_returncode()
         return cp
+
+
+def cli_parser() -> "Parser":
+    """Canary's command-line parser, with every loaded plugin's commands and options."""
+    from . import config
+    from .cli.argparsing import make_argument_parser
+
+    parser = make_argument_parser()
+    config.pluginmanager.hook.canary_addcommand(parser=parser)
+    config.pluginmanager.hook.canary_addoption(parser=parser)
+    return parser
 
 
 def reset_config() -> None:
@@ -168,6 +181,7 @@ def run_in_process(
             os.environ.clear()
             os.environ.update(env)
         os.environ.pop("CANARYCFG64", None)
+        os.environ.pop("CANARYCFGFILE", None)
         os.environ["CANARY_DISABLE_KB"] = "1"
         config_mod.invocation_dir = os.getcwd()
         reset_config()
