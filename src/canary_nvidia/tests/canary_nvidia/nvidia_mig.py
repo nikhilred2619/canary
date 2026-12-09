@@ -7,6 +7,7 @@ All NVIDIA interaction is mocked with realistic ``nvidia-smi`` output from
 ``data/mock_nvidia_smi.py``; no GPU is required.
 """
 
+import copy
 import importlib.util
 import json
 import os
@@ -748,26 +749,11 @@ def test_amd_allocation_untouched_by_nvidia_mig_logic():
 
 def test_pool_update_respects_manual_gpu_pool(monkeypatch):
     called = []
-    monkeypatch.setattr(nvidia, "_nvidia_smi_list_gpus", lambda c: called.append(1) or [])
+    monkeypatch.setattr(nvidia, "_nvidia_smi_discover", lambda c: called.append(1))
     pool = make_pool([{"id": "manual", "slots": 1}])
     nvidia.canary_resource_pool_update(cfg(), pool)
     assert not called
     assert pool.first_node().get_resource("gpus") == [{"id": "manual", "slots": 1}]
-
-
-def test_pool_update_warns_when_gpu_count_override_hides_mig(monkeypatch, caplog):
-    result = discover(mock.scenario(mock.single_a100_mig()))
-    monkeypatch.setattr(nvidia, "_nvidia_smi_discover", lambda c: result)
-    warnings: list[str] = []
-
-    class Logger:
-        def warning(self, msg):
-            warnings.append(msg)
-
-    monkeypatch.setattr(nvidia.canary, "get_logger", lambda name: Logger())
-    pool = make_pool([])
-    nvidia.canary_resource_pool_update(cfg(resource_pool_mods={"gpus": 2}), pool)
-    assert any("-r gpus=N" in w for w in warnings)
 
 
 def test_snapshot_round_trip_preserves_mig_groups():
@@ -793,7 +779,7 @@ def test_snapshot_round_trip_preserves_mig_groups():
 
 def test_resource_pool_file_with_mig_devices(tmp_path):
     """Hand-written pools may describe MIG devices with allocation groups."""
-    from _canary.resource_pool.hooks import fill_pool_from_file
+    from _canary.resource_pool.hooks import read_pool_file
 
     specs = discover(mock.scenario(mock.single_a100_mig())).gpus
     f = tmp_path / "pool.json"
@@ -806,7 +792,7 @@ def test_resource_pool_file_with_mig_devices(tmp_path):
             }
         )
     )
-    data = fill_pool_from_file(cfg(resource_pool_file=str(f)))  # type: ignore[arg-type]
+    data = read_pool_file(str(f))
     assert data is not None
     data.pop("allow_multinode", None)
     pool = ResourcePool(data)
@@ -1205,14 +1191,12 @@ def test_profile_contradicting_xml_topology_excludes_gpu():
 
 
 def test_gpu_count_override_cannot_reintroduce_mig_parent(monkeypatch):
-    from _canary.resource_pool.hooks import _set_resource_count
-
     gpus = mock.mixed_workstation()
     result = discover(mock.scenario(gpus))
     monkeypatch.setattr(nvidia, "_nvidia_smi_discover", lambda c: result)
     pool = make_pool([])
     nvidia.canary_resource_pool_update(cfg(), pool)
-    _set_resource_count(pool, "gpus", 2)  # what -r gpus=2 does afterwards
+    pool.set_resource_count("gpus", 2)  # what -r gpus=2 does afterwards
     _with_pool(monkeypatch, pool)
     outcome = nvidia.canary_resource_pool_accommodates(_multinode_job(1, 1))
     assert outcome is not None and not outcome and "MIG enabled" in outcome.reason
@@ -1221,27 +1205,32 @@ def test_gpu_count_override_cannot_reintroduce_mig_parent(monkeypatch):
 
 
 def test_override_without_parent_collision_is_allowed(monkeypatch):
-    from _canary.resource_pool.hooks import _set_resource_count
-
     gpus = [Gpu(mock.L40S), Gpu(mock.L40S), Gpu(mock.A100, "Enabled", [Mig("7g.40gb", 0, 0)])]
     result = discover(mock.scenario(gpus))
     monkeypatch.setattr(nvidia, "_nvidia_smi_discover", lambda c: result)
     pool = make_pool([])
     nvidia.canary_resource_pool_update(cfg(), pool)
-    _set_resource_count(pool, "gpus", 2)  # indices 0,1 are the L40S cards
+    pool.set_resource_count("gpus", 2)  # indices 0,1 are the L40S cards
     _with_pool(monkeypatch, pool)
     assert nvidia.canary_resource_pool_accommodates(_multinode_job(1, 1)) is None
 
 
 def test_mig_parents_survive_snapshot_and_node_copy():
-    from _canary.resource_pool.hooks import _set_node_count
+    from _canary.resource_pool.rpool import Node
 
     pool = make_pool([])
     pool.first_node().additional_properties[nvidia.MIG_PARENTS_PROPERTY] = [
         {"index": "0", "uuid": "GPU-a"}
     ]
     pool.first_node().set_resource("gpus", [{"id": "0", "slots": 1}])
-    _set_node_count(pool, 2)
+    first = pool.first_node()
+    pool.add_node(
+        Node(
+            id="1",
+            resources=copy.deepcopy(first.resources),
+            additional_properties=copy.deepcopy(first.additional_properties),
+        )
+    )
     restored = ResourcePool(json.loads(json.dumps(pool.getstate())))
     assert all(nvidia._unsafe_mig_parents(n) == ["0"] for n in restored.nodes)
 
@@ -1314,8 +1303,6 @@ def test_allocator_randomized_with_groups_classes_and_oversubscription():
 
 
 def test_contradicted_parent_is_recorded_and_protected_from_gpu_count_override(monkeypatch):
-    from _canary.resource_pool.hooks import _set_resource_count
-
     gpus = [Gpu(mock.H100, "Disabled"), Gpu(mock.A100, "Enabled", [Mig("3g.20gb", 1, 0)])]
     responses = mock.scenario(gpus)
     lines = responses[mock.LIST]["stdout"].splitlines()
@@ -1330,7 +1317,7 @@ def test_contradicted_parent_is_recorded_and_protected_from_gpu_count_override(m
     monkeypatch.setattr(nvidia, "_nvidia_smi_discover", lambda c: result)
     pool = make_pool([])
     nvidia.canary_resource_pool_update(cfg(), pool)
-    _set_resource_count(pool, "gpus", 1)  # -r gpus=1 reintroduces index 0
+    pool.set_resource_count("gpus", 1)  # -r gpus=1 reintroduces index 0
     assert nvidia._unsafe_mig_parents(pool.first_node()) == ["0"]
     _with_pool(monkeypatch, pool)
     outcome = nvidia.canary_resource_pool_accommodates(_multinode_job(1, 1))
@@ -1425,7 +1412,7 @@ def test_randomized_index_mismatch_never_splits_a_gpu_instance():
 @pytest.mark.parametrize("invalid", ["x", None, True, -1, 1.5, ""])
 @pytest.mark.parametrize("explicit_group", [False, True])
 def test_malformed_mig_pool_file_fails_during_loading(tmp_path, invalid, explicit_group):
-    from _canary.resource_pool.hooks import fill_pool_from_file
+    from _canary.resource_pool.hooks import read_pool_file
 
     specs = discover(mock.scenario(mock.single_a100_mig())).gpus
     broken = specs[0]
@@ -1434,7 +1421,7 @@ def test_malformed_mig_pool_file_fails_during_loading(tmp_path, invalid, explici
         broken["properties"].pop("allocation_group")
     path = tmp_path / "resource_pool.json"
     path.write_text(json.dumps(make_pool(specs).getstate()))
-    data = fill_pool_from_file(cfg(resource_pool_file=str(path)))
+    data = read_pool_file(str(path))
     assert data is not None
     data.pop("allow_multinode", None)
     pool = ResourcePool(data)

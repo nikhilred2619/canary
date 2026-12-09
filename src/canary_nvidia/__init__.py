@@ -76,13 +76,6 @@ def canary_resource_pool_update(config: "canary.Config", pool: "canary.ResourceP
         node.additional_properties[MIG_PARENTS_PROPERTY] = list(result.mig_parents)
     if result.gpus:
         node.set_resource("gpus", result.gpus)
-    if result.mig_parents:
-        mods = config.getoption("resource_pool_mods") or {}
-        if any(key in ("gpu", "gpus") for key in mods):
-            canary.get_logger(__name__).warning(
-                "-r gpus=N replaces the discovered GPUs with plain indices 0..N-1; GPU jobs "
-                "will not be scheduled while those indices include MIG-enabled GPUs"
-            )
 
 
 def _mig_group_from_metadata(gpu: dict[str, Any]) -> str:

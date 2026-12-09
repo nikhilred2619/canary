@@ -8,8 +8,6 @@ import copy
 import pytest
 
 from _canary.resource_pool import rpool
-from _canary.resource_pool.hooks import _multiply_slots_per_resource
-from _canary.resource_pool.hooks import _set_resource_count
 
 
 def _spec(rid: str, group: str | None = None, slots: int = 1) -> dict:
@@ -60,16 +58,16 @@ def test_constraint_cache_tracks_resource_definition_mutations():
     assert node.accommodates(_request(2))
 
 
-def test_resource_override_hooks_refresh_constraint_cache():
+def test_pool_mutators_refresh_constraint_cache():
     pool = rpool.ResourcePool(
         {"nodes": [{"id": "n0", "resources": {"gpus": [_spec("0", "g"), _spec("1", "g")]}}]}
     )
     node = pool.first_node()
     assert not node.accommodates(_request(2))
-    _multiply_slots_per_resource(pool, "gpus", 2)
+    pool.multiply_slots_per_resource("gpus", 2)
     assert node.accommodates(_request(2))
     assert node.slots_capacity("gpus") == 4
-    _set_resource_count(pool, "gpus", 2)
+    pool.set_resource_count("gpus", 2)
     assert node.accommodates(_request(2))
     assert not node._has_allocation_constraints("gpus")
     assert node.slots_capacity("gpus") == 2
