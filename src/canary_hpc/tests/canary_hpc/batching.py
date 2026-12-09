@@ -31,7 +31,7 @@ def _job_id(name: str) -> str:
     return hashlib.sha256(name.encode()).hexdigest()
 
 
-def make_jobs(tmp_path: Path, cpus: int = 1, nodes: int = 1) -> list:
+def make_jobs(tmp_path: Path, cpus: int = 1, nodes: int | None = None) -> list:
     """Build 25 Job objects (5 families × 4 leaf + 1 aggregate) directly.
 
     Structure mirrors the old generate_files/generate_jobs output:
@@ -63,7 +63,7 @@ def make_jobs(tmp_path: Path, cpus: int = 1, nodes: int = 1) -> list:
                 file_path=tmp_path / f"{family}.pyt",
                 family=family,
                 id=_job_id(name),
-                parameters={family: param, "cpus": cpus, "nodes": nodes},
+                parameters={family: param, "cpus": cpus} | ({"nodes": nodes} if nodes else {}),
                 keywords=["long"],
                 timeout=300.0,
             )

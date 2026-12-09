@@ -374,7 +374,11 @@ class JobSpec:
                 raise InvalidTypeError(key, value)
             rparameters[key] = value
         nodes = rparameters.get("nodes")
-        if nodes is None:
+        if nodes is not None:  # nodes(N): N nodes' worth of every resource in the pool
+            for rtype in resource_types:
+                if (per_node := config.resource_manager.slots_per_node(rtype)) > 0:
+                    rparameters[rtype] = nodes * per_node
+        else:
             nodes = 1
             for rtype, count in rparameters.items():
                 if rtype == "nodes":

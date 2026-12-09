@@ -154,6 +154,13 @@ Other changes:
   exits 7 when the server's heartbeat does not advance, before sending or while waiting.
 - **`canary query log --tail N` reads only the end of the log,** as `canary query
   failures` already does, rather than the whole file into memory.
+- **A job that needs more than one node gets only what it asks for.**  A job whose
+  counts did not fit on one node (`cpus=5` on 4-CPU nodes) was given every node it
+  touched whole, and `case.cpus`/`case.gpus` counted every CPU and GPU on them.  It now
+  gets its counts, split over the nodes, which other jobs may share, and
+  `case.cpus`/`case.gpus` are always the counts a job asks for.  A node count
+  (`nodes(N)`, a `nodes` parameter or vvtest's `nnode`) asks for N nodes' worth of
+  every resource in the pool, which fill the nodes.
 
 ## 26.12.7: rerunning a results directory, jobs after a blocked dependency, ctest compatibility, rc files, TUI logs, server inbox and signals, overlapping dependencies, smaller lock files, utility fixes, cli fixes, --snapshot-inputs deprecated, vvtest options on reruns, configuration fixes, history and resource-pool settings
 

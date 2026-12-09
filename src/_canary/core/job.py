@@ -792,12 +792,6 @@ class Job(BaseJob):
 
         requests = [NodeRequest() for _ in range(nodes)]
 
-        # Multi-node tests are treated as whole-node reservations.
-        # The per-node resource entries are minimum requirements for placement.
-        if nodes > 1:
-            for request in requests:
-                request.exclusive = True
-
         for name, value in self.rparameters.items():
             if name == "nodes":
                 continue
