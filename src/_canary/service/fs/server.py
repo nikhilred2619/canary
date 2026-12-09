@@ -514,7 +514,7 @@ class Server:
         self.info.beat += 1
         queued = len(requests.queued_ids(self.workspace_root))
         doc = self.info.public(running=int(self._running is not None), queued=queued)
-        atomic_write(self.info_file, json.dumps(doc, indent=2))
+        atomic_write(self.info_file, json.dumps(doc, indent=2), mode=requests.file_mode())
 
     def _write_config(self) -> None:
         from _canary import config

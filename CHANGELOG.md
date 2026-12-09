@@ -137,6 +137,9 @@ Other changes:
   byte, or that failed in an unexpected way after the server claimed it, left no
   `result.json`, so its caller waited forever.  Such a request is now rejected with a
   400 or 500 result.
+- **`server.json` keeps the workspace's file modes.**  The server rewrote it at each
+  heartbeat with mode 0600 whatever `server:share` said, so a group sharing the
+  workspace could not see that the server was running.
 
 ## 26.12.7: rerunning a results directory, jobs after a blocked dependency, ctest compatibility, rc files, TUI logs, server inbox and signals, overlapping dependencies, smaller lock files, utility fixes, cli fixes, --snapshot-inputs deprecated, vvtest options on reruns, configuration fixes, history and resource-pool settings
 

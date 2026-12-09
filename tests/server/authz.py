@@ -166,15 +166,21 @@ def test_admitting_others_opens_the_inbox_to_their_group(root):
 
 
 def test_a_started_server_applies_the_modes(root, policy):
+    def mode(name):
+        return stat.S_IMODE(os.stat(server_dir(root) / name).st_mode)
+
     serving = Serving(root).start()
     try:
-        assert stat.S_IMODE(os.stat(server_dir(root) / "inbox").st_mode) == 0o700
+        assert (mode("inbox"), mode("server.json")) == (0o700, 0o600)
     finally:
         serving.stop()
     policy["someone"] = ["read"]
     serving = Serving(root).start()
     try:
-        assert stat.S_IMODE(os.stat(server_dir(root) / "inbox").st_mode) == 0o1770
+        # server.json is public: the principals' clients read it to find the server.
+        assert (mode("inbox"), mode("server.json")) == (0o1770, 0o640)
+        wait_for(lambda: read_json(server_dir(root) / "server.json")["beat"] > 1, 10)
+        assert mode("server.json") == 0o640  # rewritten by each heartbeat, still readable
     finally:
         serving.stop()
 
