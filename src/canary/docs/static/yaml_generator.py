@@ -9,7 +9,7 @@ from string import Template
 from typing import Any
 from typing import ClassVar
 
-import schema
+import jsonschema
 import yaml
 
 import canary
@@ -42,7 +42,7 @@ class YAMLTestGenerator(canary.AbstractTestGenerator):
 
         with open(self.file, "r") as fh:
             fd = yaml.safe_load(fh)
-        fd = yaml_schema.validate(fd)
+        jsonschema.validate(fd, yaml_schema)
 
         specs: list[canary.JobSpec] = []
         for name, details in fd["tests"].items():
@@ -51,7 +51,7 @@ class YAMLTestGenerator(canary.AbstractTestGenerator):
                 file_path=Path(self.path),
                 family=name,
                 keywords=details.get("keywords", []),
-                attributes={"description": details.get("description")},
+                attributes={"description": details.get("description", "Yaml test instance")},
             )
             script = details["script"]
             sh = canary.filesystem.which("sh", required=True)
@@ -80,15 +80,30 @@ class YAMLTestGenerator(canary.AbstractTestGenerator):
         return file.getvalue()
 
 
-yaml_schema = schema.Schema(
-    {
+yaml_schema = {
+    "type": "object",
+    "properties": {
         "tests": {
-            str: {
-                schema.Optional("description", default="Yaml test instance"): str,
-                "script": [str],
-                schema.Optional("keywords"): [str],
-                schema.Optional("parameters"): {str: [schema.Or(int, float, str, type(None))]},
-            }
+            "type": "object",
+            "additionalProperties": {
+                "type": "object",
+                "properties": {
+                    "description": {"type": "string"},
+                    "script": {"type": "array", "items": {"type": "string"}},
+                    "keywords": {"type": "array", "items": {"type": "string"}},
+                    "parameters": {
+                        "type": "object",
+                        "additionalProperties": {
+                            "type": "array",
+                            "items": {"type": ["integer", "number", "string", "null"]},
+                        },
+                    },
+                },
+                "required": ["script"],
+                "additionalProperties": False,
+            },
         }
-    }
-)
+    },
+    "required": ["tests"],
+    "additionalProperties": False,
+}

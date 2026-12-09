@@ -2,6 +2,7 @@
 #
 # SPDX-License-Identifier: MIT
 
+import copy
 import io
 import json
 import os
@@ -11,11 +12,10 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-import schema
-
 import canary
 from _canary.core.status import Status
 from _canary.generation.generator import AbstractTestGenerator
+from _canary.util.schema import validate
 
 warning_cache: set[str] = set()
 
@@ -733,17 +733,36 @@ def validate_resource_specs(resource_specs: dict) -> dict:
     ``{type: [resource]}`` mapping.
     """
     resource = {
-        "id": schema.Use(str),
-        schema.Optional("slots", default=1): schema.Or(int, float),  # type: ignore
+        "type": "object",
+        "properties": {
+            "id": {"type": ["string", "integer"]},
+            "slots": {"type": "number", "default": 1},
+        },
+        "required": ["id"],
+        "additionalProperties": False,
     }
-    resource_set = {str: [resource]}
-    resource_spec_schema = schema.Schema(
-        {
-            schema.Optional("version"): {"major": int, "minor": int},
-            "local": schema.Or([resource_set], resource_set),  # ty: ignore[invalid-argument-type]
-        }
-    )
-    data = resource_spec_schema.validate(resource_specs)
+    resource_set = {"type": "object", "additionalProperties": {"type": "array", "items": resource}}
+    resource_spec_schema = {
+        "type": "object",
+        "properties": {
+            "version": {
+                "type": "object",
+                "properties": {"major": {"type": "integer"}, "minor": {"type": "integer"}},
+                "required": ["major", "minor"],
+                "additionalProperties": False,
+            },
+            "local": {"anyOf": [{"type": "array", "items": resource_set}, resource_set]},
+        },
+        "required": ["local"],
+        "additionalProperties": False,
+    }
+    validate(resource_specs, resource_spec_schema)
+    data = copy.deepcopy(resource_specs)
+    for resources in data["local"] if isinstance(data["local"], list) else [data["local"]]:
+        for items in resources.values():
+            for item in items:
+                item["id"] = str(item["id"])
+                item.setdefault("slots", 1)
     if isinstance(data["local"], list):
         merged: dict[str, list] = {}
         for resources in data["local"]:

@@ -22,6 +22,15 @@ Breaking changes:
   pool, in place of `canary --hpc-backend=B config show resource-pool`, run
   `canary hpc info --backend=B`; to run on a backend, `canary hpc run --backend=B` (or
   `canary run --hpc-backend=B`).
+- **Canary validates with JSON Schema (`jsonschema`) in place of the `schema` library,**
+  which is no longer a dependency.  `config.add_section(name, schema, env, *, normalize)`
+  takes a JSON Schema dict, and `normalize`, a function that converts a valid value or
+  fills in defaults, as `Use()` and `Optional(..., default=)` did; `canary.schema` is
+  gone.  Each configuration section rejects keys it does not define (`cache: {dirr: x}`
+  was dropped without a word), while a top-level section no plugin added is still
+  ignored.  A boolean setting or variable takes `true`/`false` or one of `1`, `on`,
+  `yes`, `0`, `off`, `no`: `CANARY_DEBUG=maybe` is an error rather than true.  Error
+  messages name the path of the bad value: `timeout:fast: 'abc' is not a duration ...`.
 
 Other changes:
 

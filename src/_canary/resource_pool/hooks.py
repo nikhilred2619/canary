@@ -17,7 +17,7 @@ from ..util import yaml_helper as yaml
 from . import modifiers
 from .oversubscribe import oversubscribe
 from .rpool import Outcome
-from .schemas import resource_pool_schema
+from .schemas import validate_resource_pool
 
 if TYPE_CHECKING:
     from ..cli.argparsing import Parser
@@ -33,7 +33,7 @@ _NODE_RESOURCE_TYPES = {"node", "nodes"}
 
 @hookimpl
 def canary_addconfig(config: "CanaryConfig") -> None:
-    config.add_section("resource_pool", modifiers.schema())
+    config.add_section("resource_pool", modifiers.schema(), normalize=modifiers.normalize)
 
 
 @hookimpl
@@ -203,7 +203,7 @@ def read_pool_file(path: str) -> dict[str, Any]:
     with open(path) as fh:
         data = yaml.safe_load(fh)
     payload = data["resource_pool"] if "resource_pool" in data else data
-    pool: dict[str, Any] = resource_pool_schema.validate(payload)
+    pool: dict[str, Any] = validate_resource_pool(payload)
     pool["additional_properties"]["resource_pool_file"] = os.path.abspath(path)
     return pool
 

@@ -1,97 +1,174 @@
 # Copyright NTESS. See COPYRIGHT file for details.
 #
 # SPDX-License-Identifier: MIT
+"""The JSON Schemas of canary's configuration, and of the data it reads from plugins.
 
+A configuration section is a :class:`Section`: its schema, and the conversion of a valid
+value (durations to seconds, defaults filled in) that :func:`validate_config` applies.
+:data:`sections` holds canary's own; ``config.add_section`` adds a plugin's.
+"""
+
+import copy
+import dataclasses
 import os
-import typing
+import re
+from collections.abc import Callable
 from typing import Any
 
-from schema import And
-from schema import Optional
-from schema import Or
-from schema import Regex
-from schema import Schema
-from schema import SchemaError
-from schema import Use
-
 from ..util import logging
-from ..util.time import time_in_seconds
+from ..util.schema import BOOLEAN
+from ..util.schema import DURATION
+from ..util.schema import LOG_LEVEL
+from ..util.schema import SchemaError
+from ..util.schema import boolean
+from ..util.schema import duration
+from ..util.schema import log_level
+from ..util.schema import validate
 
 logger = logging.get_logger(__name__)
 
 
-def vardict(arg: typing.Any) -> bool:
-    if arg is None:
-        return True
-    if not isinstance(arg, dict):
-        return False
-    for key, value in arg.items():
-        if not isinstance(key, str):
-            return False
-        if not isinstance(value, str):
-            return False
-    return True
+@dataclasses.dataclass(frozen=True)
+class Section:
+    """A configuration section: the JSON Schema of its value, and the value's conversion.
+
+    *normalize* takes a valid value (a copy) and returns the setting's; without it, the
+    setting is the value.
+    """
+
+    schema: dict[str, Any]
+    normalize: Callable[[Any], Any] | None = None
 
 
-def log_level_name(arg: typing.Any) -> str:
-    logging_levels = ("TRACE", "DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
-    if isinstance(arg, str):
-        level_name = arg.upper()
-        if level_name not in logging_levels:
-            raise SchemaError(
-                f"Wrong log level {level_name!r}, choose from {', '.join(logging_levels)}"
-            )
-        return level_name
-    raise SchemaError(f"Wrong log level {arg!r}, choose from {', '.join(logging_levels)}")
+def strict_object(properties: dict[str, Any], **keywords: Any) -> dict[str, Any]:
+    """The schema of a mapping with only the keys of *properties*."""
+    return {"type": "object", "properties": properties, "additionalProperties": False, **keywords}
 
 
-def boolean(arg: typing.Any) -> bool:
-    if isinstance(arg, str):
-        return arg.lower() not in ("0", "off", "false", "no")
-    return bool(arg)
+ANY_MAPPING: dict[str, Any] = {"type": "object"}
+STRING_MAP: dict[str, Any] = {"type": "object", "additionalProperties": {"type": "string"}}
 
+# -------------------------------------------------------------------------
+# The configuration sections
+# -------------------------------------------------------------------------
 
-positive_int = And(int, lambda x: x > 0)  # type: ignore
-nonnegative_int = And(int, lambda x: x >= 0)  # type: ignore
-optional_str = Or(str, None)  # type: ignore
-
-any_schema = Schema({Optional(str): object}, ignore_extra_keys=True)
-
-environment_schema = Schema(
+ENVIRONMENT = strict_object(
     {
-        Optional("set"): vardict,
-        Optional("unset"): [str],
-        Optional("prepend-path"): vardict,
-        Optional("append-path"): vardict,
+        "set": {"type": ["object", "null"], "additionalProperties": {"type": "string"}},
+        "unset": {"type": "array", "items": {"type": "string"}},
+        "prepend-path": {"type": ["object", "null"], "additionalProperties": {"type": "string"}},
+        "append-path": {"type": ["object", "null"], "additionalProperties": {"type": "string"}},
     }
 )
-
 
 default_view = {"name": "TestResults", "mode": "symlink", "when": "always", "only": "all"}
 view_choices = {
-    "mode": {"symlink", "hardlink", "copy"},
-    "when": {"on_success", "on_failure", "always", "never"},
-    "only": {"failed", "passed", "not_pass", "all"},
+    "mode": ["symlink", "hardlink", "copy"],
+    "when": ["on_success", "on_failure", "always", "never"],
+    "only": ["failed", "passed", "not_pass", "all"],
+}
+
+WORKSPACE = strict_object(
+    {
+        "view": strict_object(
+            {
+                "name": {
+                    "type": "string",
+                    "pattern": f"^[^{re.escape(os.pathsep)}]*$",
+                    "default": default_view["name"],
+                },
+                **{
+                    key: {"enum": choices, "default": default_view[key]}
+                    for key, choices in view_choices.items()
+                },
+            },
+            default=default_view,
+        )
+    }
+)
+
+
+def _workspace(value: dict[str, Any]) -> dict[str, Any]:
+    return {**value, "view": {**default_view, **value.get("view", {})}}
+
+
+PLUGIN = strict_object({"name": {"type": "string"}, "path": {"type": "string"}}, required=["name"])
+PLUGINS: dict[str, Any] = {"type": "array", "items": {"anyOf": [{"type": "string"}, PLUGIN]}}
+
+CONSOLE_STYLE = strict_object(
+    {
+        "name": {"enum": ["short", "long"]},
+        "live": BOOLEAN,
+        "live_columns": {"type": "string"},
+        "progress_interval": DURATION,
+    }
+)
+
+
+def _console_style(value: dict[str, Any]) -> dict[str, Any]:
+    if "live" in value:
+        value["live"] = boolean(value["live"])
+    if "progress_interval" in value:
+        value["progress_interval"] = duration(value["progress_interval"])
+    return value
+
+
+sections: dict[str, Section] = {
+    "debug": Section(BOOLEAN, boolean),
+    "log_level": Section(LOG_LEVEL, log_level),
+    "no_pager": Section(BOOLEAN, boolean),
+    "workspace": Section(WORKSPACE, _workspace),
+    "plugins": Section(PLUGINS),
+    "environment": Section(ENVIRONMENT),
+    "scratch": Section(ANY_MAPPING),
+    "timeout": Section(
+        {"type": "object", "additionalProperties": DURATION},
+        lambda value: {key: duration(t) for key, t in value.items()},
+    ),
+    "cache": Section(strict_object({"dir": {"type": ["string", "null"]}})),
+    "console_style": Section(CONSOLE_STYLE, _console_style),
+    "copy_all_resources": Section(BOOLEAN, boolean),
+    "paths": Section(
+        strict_object(
+            {
+                "remap": {
+                    "type": "array",
+                    "items": strict_object(
+                        {"from": {"type": "string"}, "to": {"type": "string"}},
+                        required=["from", "to"],
+                    ),
+                }
+            }
+        )
+    ),
+    "system": Section(ANY_MAPPING),
+    "aliases": Section(STRING_MAP),
 }
 
 
-def validate_view(section: str) -> typing.Callable[[str], bool]:
-    def inner(arg: str) -> bool:
-        return arg in view_choices[section]
+def validate_config(data: Any) -> dict[str, Any]:
+    """The settings *data* gives, valid and converted; raises :class:`SchemaError`.
 
-    return inner
+    A ``run`` section is read at its settings' new paths.  A section no one has added is
+    left out: it may be that of a plugin not loaded (yet).
+    """
+    data = migrate_run_section(data)
+    if not isinstance(data, dict):
+        raise SchemaError(f"the configuration must be a mapping, not {data!r}")
+    settings: dict[str, Any] = {}
+    for name, value in data.items():
+        if (section := sections.get(name)) is None:
+            continue
+        validate(value, section.schema, where=name)
+        value = copy.deepcopy(value)
+        if section.normalize is not None:
+            try:
+                value = section.normalize(value)
+            except ValueError as e:
+                raise SchemaError(f"{name}: {e}") from None
+        settings[name] = value
+    return settings
 
-
-workspace_schema = Schema(
-    {
-        Optional("view", default=default_view): {
-            Optional("name", default=default_view["name"]): And(str, lambda s: os.pathsep not in s),
-            Optional("mode", default=default_view["mode"]): And(str, validate_view("mode")),
-            Optional("when", default=default_view["when"]): And(str, validate_view("when")),
-            Optional("only", default=default_view["only"]): And(str, validate_view("only")),
-        }
-    }
-)
 
 #: Paths of the dissolved ``run`` section and the paths that replace them.
 MOVED_PATHS = {"run:timeout": "timeout", "run:cache": "cache"}
@@ -142,152 +219,93 @@ def migrate_run_section(data: Any) -> Any:
     return data
 
 
-console_style_schema = Schema(
+TESTPATHS = strict_object(
     {
-        Optional("name"): Or("short", "long"),
-        Optional("live"): Use(boolean),
-        Optional("live_columns"): str,
-        Optional("progress_interval"): Use(float),
-    }
-)
-
-
-class ConfigSchema(Schema):
-    """The configuration schema; it reads a ``run`` section's settings at their new paths."""
-
-    def validate(self, data: typing.Any, **kwargs: typing.Any):
-        if kwargs.pop("is_root_eval", True):
-            data = migrate_run_section(data)
-        return super().validate(data, is_root_eval=False, **kwargs)
-
-
-plugin_schema = Schema({"name": str, Optional("path"): str})
-
-
-config_schema = ConfigSchema(
-    {
-        Optional("debug"): Use(boolean),
-        Optional("log_level"): Use(log_level_name),
-        Optional("no_pager"): Use(boolean),
-        Optional("workspace"): workspace_schema,
-        Optional("plugins"): [Or(str, plugin_schema)],
-        Optional("environment"): environment_schema,
-        Optional("scratch"): any_schema,
-        Optional("timeout"): {Optional(str): Use(time_in_seconds)},
-        Optional("cache"): {Optional("dir"): optional_str},
-        Optional("console_style"): console_style_schema,
-        Optional("copy_all_resources"): Use(boolean),
-        Optional("paths"): {Optional("remap"): [{"from": str, "to": str}]},
-        Optional("system"): any_schema,
-        Optional("aliases"): {str: str},
+        "description": {"type": "string"},
+        "testpaths": {
+            "type": "array",
+            "items": strict_object(
+                {
+                    "root": {"type": "string"},
+                    "paths": {"type": ["array", "null"], "items": {"type": "string"}},
+                },
+                required=["root"],
+            ),
+        },
     },
-    ignore_extra_keys=True,
-)
-testpaths_schema = Schema(
-    {Optional("description"): str, "testpaths": [{"root": str, Optional("paths"): Or(None, [str])}]}
+    required=["testpaths"],
 )
 
 
-class EnvarSchema(Schema):
-    def validate(self, data: typing.Any, **kwargs: typing.Any):
-        is_root_eval = kwargs.pop("is_root_eval", True)
-        kwargs["is_root_eval"] = False
-        data = super().validate(data, **kwargs)
-        if is_root_eval:
-            validated: dict[str, typing.Any] = {}
-            for key, val in data.items():
-                name = key[7:].lower()
-                if name.startswith(("timeout_",)):
-                    root, _, leaf = name.partition("_")
-                    validated.setdefault(root, {})[leaf] = val
-                elif name.endswith("_polling_frequency"):
-                    leaf, _, root = name.partition("_")
-                    validated.setdefault(root, {})[leaf] = val
-                else:
-                    validated[name] = val
-            return validated
-        return data
+# -------------------------------------------------------------------------
+# CANARY_* environment variables
+# -------------------------------------------------------------------------
 
-
-environment_variable_schema = EnvarSchema(
-    {
-        Optional("CANARY_DEBUG"): Use(boolean),
-        Optional("CANARY_LOG_LEVEL"): Use(log_level_name),
-        Optional("CANARY_PLUGINS"): Use(lambda x: [_.strip() for _ in x.split(",") if _.strip()]),
-        Optional(Regex(r"^CANARY_TIMEOUT_\w+$")): Use(time_in_seconds),
-        Optional("CANARY_TESTCASE_POLLING_FREQUENCY"): Use(time_in_seconds),
+ENVIRONMENT_VARIABLES: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "CANARY_DEBUG": BOOLEAN,
+        "CANARY_LOG_LEVEL": LOG_LEVEL,
+        "CANARY_PLUGINS": {"type": "string"},
+        "CANARY_TESTCASE_POLLING_FREQUENCY": DURATION,
     },
-    ignore_extra_keys=True,
-)
+    "patternProperties": {r"^CANARY_TIMEOUT_\w+$": DURATION},
+}
+
+
+def environment_settings(variables: dict[str, str]) -> dict[str, Any]:
+    """The settings the ``CANARY_*`` *variables* give; raises :class:`SchemaError`.
+
+    ``CANARY_TIMEOUT_<KEY>`` sets ``timeout:<key>`` and ``CANARY_<NAME>`` sets ``<name>``.
+    Variables that set nothing are left out.
+    """
+    validate(variables, ENVIRONMENT_VARIABLES)
+    settings: dict[str, Any] = {}
+    for var, value in variables.items():
+        name = var[len("CANARY_") :].lower()
+        if var == "CANARY_DEBUG":
+            settings["debug"] = boolean(value)
+        elif var == "CANARY_LOG_LEVEL":
+            settings["log_level"] = log_level(value)
+        elif var == "CANARY_PLUGINS":
+            settings["plugins"] = [p.strip() for p in value.split(",") if p.strip()]
+        elif var == "CANARY_TESTCASE_POLLING_FREQUENCY":
+            settings.setdefault("polling_frequency", {})["testcase"] = duration(value)
+        elif re.match(r"^CANARY_TIMEOUT_\w+$", var):
+            settings.setdefault("timeout", {})[name.partition("_")[2]] = duration(value)
+    return settings
+
 
 # -------------------------------------------------------------------------
 # Learn capability / skill provider schemas
 # -------------------------------------------------------------------------
 
+NON_EMPTY_STRING: dict[str, Any] = {"type": "string", "pattern": r"\S"}
 
-def _non_empty_string(value: object) -> str:
-    if not isinstance(value, str):
-        raise TypeError(f"expected str, got {type(value).__name__}")
-    value = value.strip()
-    if not value:
-        raise ValueError("expected non-empty string")
-    return value
+#: Provider namespaces are top-level query path components (``core.overview``,
+#: ``hpc.batching``), so their characters are kept to those that keep selectors plain.
+LEARN_NAMESPACE: dict[str, Any] = {"type": "string", "pattern": r"^\s*[A-Za-z0-9_-]+\s*$"}
 
-
-def _learn_namespace(value: object) -> str:
-    """Validate a learn-data provider namespace.
-
-    Provider namespaces are used as top-level query path components, e.g.
-
-        core.overview
-        pyt.directives
-        hpc.batching
-
-    Keep the character set conservative so selectors remain unambiguous.
-    """
-    text = _non_empty_string(value)
-    if not text.replace("_", "").replace("-", "").isalnum():
-        raise ValueError(
-            "learn namespace must contain only letters, digits, underscores, "
-            f"and hyphens; got {value!r}"
-        )
-    return text
-
-
-json_scalar_schema: Or = Or(str, int, float, bool, type(None))
-
-# Recursive JSON-like data.  The schema package does not make recursive schemas
-# especially elegant, so for capability payloads we validate only that the root
-# payload is a dict.  Individual nested values remain JSON-compatible by
-# construction because they are loaded from JSON or returned by trusted plugins.
-query_payload_schema = dict
-
-
-skill_schema = Schema(
-    {
-        "name": And(str, Use(_non_empty_string)),
-        "description": And(str, Use(_non_empty_string)),
-        "body": str,
-        Optional(str): object,
+SKILL: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "name": NON_EMPTY_STRING,
+        "description": NON_EMPTY_STRING,
+        "body": {"type": "string"},
     },
-    ignore_extra_keys=False,
-)
-
-
-skills_payload_schema = Schema({str: skill_schema})
-
-
-query_document_base_schema: dict[str, Any] = {
-    "schema_version": And(str, Use(_non_empty_string)),  # type: ignore[arg-type]
-    "namespace": And(str, Use(_learn_namespace)),  # type: ignore[arg-type]
+    "required": ["name", "description", "body"],
 }
 
-
-capabilities_provider_schema = Schema(
-    {**query_document_base_schema, "capabilities": query_payload_schema}, ignore_extra_keys=False
+CAPABILITIES_PROVIDER = strict_object(
+    {"schema_version": NON_EMPTY_STRING, "namespace": LEARN_NAMESPACE, "capabilities": ANY_MAPPING},
+    required=["schema_version", "namespace", "capabilities"],
 )
 
-
-skills_provider_schema = Schema(
-    {**query_document_base_schema, "skills": skills_payload_schema}, ignore_extra_keys=False
+SKILLS_PROVIDER = strict_object(
+    {
+        "schema_version": NON_EMPTY_STRING,
+        "namespace": LEARN_NAMESPACE,
+        "skills": {"type": "object", "additionalProperties": SKILL},
+    },
+    required=["schema_version", "namespace", "skills"],
 )

@@ -6,16 +6,14 @@ import argparse
 
 import canary
 from _canary.config import timeout_multiplier
-from _canary.config.schemas import environment_variable_schema
+from _canary.config.schemas import environment_settings
 from _canary.core.rules import SessionTimeoutRule
 from _canary.engine.engine import Engine
 from _canary.workspace.workspace import Workspace
 
 
 def test_timeout_environment_variables_map_into_timeout() -> None:
-    validated = environment_variable_schema.validate(
-        {"CANARY_TIMEOUT_FAST": "7", "CANARY_TIMEOUT_DEFAULT": "11"}
-    )
+    validated = environment_settings({"CANARY_TIMEOUT_FAST": "7", "CANARY_TIMEOUT_DEFAULT": "11"})
 
     assert validated == {"timeout": {"fast": 7.0, "default": 11.0}}
 

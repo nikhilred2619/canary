@@ -6,7 +6,6 @@ import os
 from typing import Any
 
 import pytest
-from schema import SchemaError
 
 import _canary.resource_pool.schemas as schemas
 from _canary.resource_pool import ResourcePool
@@ -14,6 +13,7 @@ from _canary.resource_pool.rpool import EmptyResourcePoolError
 from _canary.resource_pool.rpool import Node
 from _canary.resource_pool.rpool import NodeRequest
 from _canary.resource_pool.rpool import ResourceUnavailable
+from _canary.util.schema import SchemaError
 
 
 def node_request(
@@ -68,7 +68,7 @@ def test_schema_rejects_flat_resource_pool_shorthand():
     data = {"cpus": 2, "gpus": 1}
 
     with pytest.raises(SchemaError):
-        schemas.resource_pool_schema.validate(data)
+        schemas.validate_resource_pool(data)
 
 
 def test_schema_accepts_explicit_nodes():
@@ -86,7 +86,7 @@ def test_schema_accepts_explicit_nodes():
         ],
     }
 
-    validated = schemas.resource_pool_schema.validate(data)
+    validated = schemas.validate_resource_pool(data)
 
     assert validated["additional_properties"] == {}
     assert validated["nodes"][0]["id"] == "0"
@@ -103,7 +103,7 @@ def test_schema_expands_a_list_of_node_ids():
         ]
     }
 
-    validated = schemas.resource_pool_schema.validate(data)
+    validated = schemas.validate_resource_pool(data)
 
     assert [n["id"] for n in validated["nodes"]] == ["n001", "n002", "n007", "bigmem01"]
     assert validated["nodes"][2]["resources"]["cpus"] == [
@@ -115,8 +115,8 @@ def test_schema_expands_a_list_of_node_ids():
 
 
 def test_schema_rejects_an_empty_list_of_node_ids():
-    with pytest.raises(SchemaError, match="must not be empty"):
-        schemas.resource_pool_schema.validate({"nodes": [{"id": [], "resources": {}}]})
+    with pytest.raises(SchemaError, match="should be non-empty"):
+        schemas.validate_resource_pool({"nodes": [{"id": [], "resources": {}}]})
 
 
 def test_pool_rejects_a_node_id_listed_twice():

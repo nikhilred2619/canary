@@ -6,9 +6,6 @@ import argparse
 import os
 from typing import Any
 
-from schema import Optional
-from schema import Schema
-
 import canary
 from _canary.resource_pool.modifiers import hyperthreads
 from _canary.util import cpu_count
@@ -172,31 +169,31 @@ def canary_resource_pool_fill(config: canary.Config) -> dict[str, Any] | None:
     }
 
 
-cmake_schema = Schema(
-    {
-        Optional("project"): Optional(str),
-        Optional("type"): Optional(str),
-        Optional("date"): Optional(str),
-        Optional("build_directory"): Optional(str),
-        Optional("source_directory"): Optional(str),
-        Optional("compiler"): {
-            Optional("vendor"): Optional(str),
-            Optional("version"): Optional(str),
-            Optional("paths"): {
-                Optional("cc"): Optional(str),
-                Optional("cxx"): Optional(str),
-                Optional("fc"): Optional(str),
-                Optional("mpicc"): Optional(str),
-                Optional("mpicxx"): Optional(str),
-                Optional("mpifc"): Optional(str),
+_COMPILERS = ("cc", "cxx", "fc", "mpicc", "mpicxx", "mpifc")
+_STRING = {"type": "string"}
+
+cmake_schema = {
+    "type": "object",
+    "properties": {
+        "project": _STRING,
+        "type": _STRING,
+        "date": _STRING,
+        "build_directory": _STRING,
+        "source_directory": _STRING,
+        "compiler": {
+            "type": "object",
+            "properties": {
+                "vendor": _STRING,
+                "version": _STRING,
+                "paths": {
+                    "type": "object",
+                    "properties": dict.fromkeys(_COMPILERS, _STRING),
+                    "additionalProperties": False,
+                },
+                **dict.fromkeys(_COMPILERS, _STRING),
             },
-            Optional("cc"): Optional(str),
-            Optional("cxx"): Optional(str),
-            Optional("fc"): Optional(str),
-            Optional("mpicc"): Optional(str),
-            Optional("mpicxx"): Optional(str),
-            Optional("mpifc"): Optional(str),
+            "additionalProperties": False,
         },
     },
-    ignore_extra_keys=True,
-)
+    "additionalProperties": False,
+}

@@ -32,7 +32,7 @@ def _canary(*args: str, env: dict[str, str] | None = None, cwd=None):
 @pytest.mark.parametrize(
     "content,expect",
     [
-        ("canary:\n  plugins: foo\n", "should be instance of 'list'"),
+        ("canary:\n  plugins: foo\n", "plugins: 'foo' is not of type 'array'"),
         ("canary: [1, 2\n", "Invalid YAML"),
         ("- a\n- b\n", "expected a mapping"),
     ],
@@ -62,7 +62,7 @@ def test_bad_environment_variable_is_reported_cleanly(tmp_path):
     cp = _canary("--version", env={"CANARY_LOG_LEVEL": "verbose"}, cwd=tmp_path)
     assert cp.returncode == 2
     out = cp.stdout + cp.stderr
-    assert "CANARY_LOG_LEVEL" in out and "Wrong log level" in out
+    assert "CANARY_LOG_LEVEL" in out and "is not a log level" in out
     assert "Traceback" not in out
 
 
@@ -71,7 +71,7 @@ def test_bad_dash_f_config_file_is_reported_cleanly(tmp_path):
     cfg.write_text("canary:\n  plugins: foo\n")
     cp = _canary("-f", str(cfg), "status", cwd=tmp_path)
     assert cp.returncode == 2
-    assert "should be instance of 'list'" in cp.stdout + cp.stderr
+    assert "plugins: 'foo' is not of type 'array'" in cp.stdout + cp.stderr
     assert "Traceback" not in cp.stdout + cp.stderr
 
 

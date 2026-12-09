@@ -31,12 +31,13 @@ def canary_addcommand(parser: "Parser") -> None:
 
 @hookimpl
 def canary_addconfig(config: "CanaryConfig") -> None:
-    from schema import Optional
-    from schema import Or
-    from schema import Schema
-
     # flux run keeps exec_prefix here, for the jobs it submits rather than itself.
-    config.add_section("flux", Schema({Optional("exec_prefix"): Or(str, type(None))}))
+    schema = {
+        "type": "object",
+        "properties": {"exec_prefix": {"type": ["string", "null"]}},
+        "additionalProperties": False,
+    }
+    config.add_section("flux", schema)
 
 
 @hookimpl

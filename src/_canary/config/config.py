@@ -14,11 +14,6 @@ from typing import IO
 from typing import Any
 from typing import Literal
 
-from schema import Optional
-from schema import Or
-from schema import Schema
-from schema import SchemaError
-
 from ..plugins.pluginmanager import CanaryPluginManager
 from ..plugins.specs import normalize_plugin_for_storage_spec
 from ..plugins.specs import normalize_plugin_specs
@@ -32,12 +27,12 @@ from ..util.collections import merge
 from ..util.compression import deserialize
 from ..util.compression import serialize
 from ..util.rich import set_color_when
+from ..util.schema import SchemaError
+from ..util.schema import check_schema
 from ..workspace import locator
-from .schemas import config_schema
-from .schemas import environment_variable_schema
+from . import schemas
 from .schemas import migrate_run_section
 from .schemas import moved_path
-from .schemas import plugin_schema
 
 invocation_dir = os.getcwd()
 
@@ -137,9 +132,9 @@ class Config:
             data = merge_config(data, scope)
         if env_scope := get_env_scope():
             data = merge_config(data, env_scope)
-        bootstrap = Schema(
-            {Optional("plugins"): [Or(str, plugin_schema)]}, ignore_extra_keys=True
-        ).validate(data)
+        bootstrap = validate_config(
+            {"plugins": data.get("plugins", [])}, source="the merged configuration"
+        )
         # Relative path plugins are resolved against the workspace anchor (the
         # directory containing .canary) per the single rule for relative paths
         # in a workspace config.
@@ -362,10 +357,16 @@ class Config:
     def add_section(
         self,
         name: str,
-        schema: Schema,
+        schema: dict[str, Any],
         env: Mapping[str, str | tuple[str, Callable[[str], Any]]] | None = None,
+        *,
+        normalize: Callable[[Any], Any] | None = None,
     ) -> None:
-        """Add the configuration section *name*, validated by *schema*.
+        """Add the configuration section *name*, whose value the JSON Schema *schema*
+        validates.
+
+        *normalize*, if given, takes a valid value (a copy) and returns the setting: it
+        converts what the schema accepts in more than one form and fills in defaults.
 
         *env* maps environment variables to the configuration paths they set, above the
         configuration files and below ``-c`` and the command line.  A path may be given
@@ -374,7 +375,8 @@ class Config:
         process that loads its configuration from a snapshot (a batch, a job) does not
         read them.
         """
-        config_schema._schema.update({Optional(name): schema})
+        check_schema(schema)
+        schemas.sections[name] = schemas.Section(schema, normalize)
         added: dict[str, tuple[str, Callable[[str], Any] | None]] = {}
         for var, target in (env or {}).items():
             added[var] = (target, None) if isinstance(target, str) else target
@@ -402,7 +404,7 @@ class Config:
         for key in reversed(parts):
             data = {key: data}
 
-        data = config_schema.validate(data)
+        data = validate_config(data, source=f"the setting {path}")
 
         if parts[0] == "environment":
             self.apply_environment_mods(data["environment"])
@@ -429,7 +431,7 @@ class Config:
         data = value
         for key in reversed(parts):
             data = {key: data}
-        data = config_schema.validate(data)
+        data = validate_config(data, source=f"the setting {path}")
         file = get_scope_filename(scope)
         if fd := read_config_file(file):
             data = merge_config(fd, data)
@@ -487,7 +489,7 @@ class Config:
             data["no_pager"] = True
 
         if config_mods:
-            data = merge_config(data, config_schema.validate(config_mods))
+            data = merge_config(data, validate_config(config_mods, source="-c settings"))
         if envmods := data.get("environment"):
             # -f's and -c/-e's, merged; the scopes' were applied when they loaded.
             self.apply_environment_mods(envmods)
@@ -544,7 +546,7 @@ class Config:
 
     def create_scope(self, name: str, file: str | None, data: dict[str, Any]) -> None:
         # Deprecated method still used by some applications
-        data = config_schema.validate(data)
+        data = validate_config(data, source=f"the {name} scope")
         self.data = merge_config(self.data, data)
 
 
@@ -609,25 +611,12 @@ class ConfigError(ValueError):
     """
 
 
-def _schema_message(e: SchemaError) -> str:
-    """Return the most specific, de-duplicated message from a :class:`SchemaError`."""
-    msgs = [m for m in (e.errors or []) if m] or [m for m in (e.autos or []) if m]
-    if not msgs:
-        return str(e)
-    seen: list[str] = []
-    for m in msgs:
-        m = str(m).strip().rstrip(":").strip()
-        if m and m not in seen:
-            seen.append(m)
-    return seen[0] if len(seen) == 1 else ": ".join(seen[-3:])
-
-
 def validate_config(data: Any, *, source: str) -> dict[str, Any]:
     """Validate *data* against the config schema, raising :class:`ConfigError` naming *source*."""
     try:
-        return config_schema.validate(data)
+        return schemas.validate_config(data)
     except SchemaError as e:
-        raise ConfigError(f"Invalid configuration in {source}: {_schema_message(e)}") from None
+        raise ConfigError(f"Invalid configuration in {source}: {e}") from None
 
 
 def read_config_file(file: str | Path) -> dict[str, Any] | None:
@@ -808,16 +797,10 @@ def workspace_anchor() -> Path | None:
 
 def get_env_scope() -> dict[str, Any]:
     variables = {key: var for key, var in os.environ.items() if key.startswith("CANARY_")}
-    if variables:
-        try:
-            variables = environment_variable_schema.validate(variables)
-        except SchemaError as e:
-            names = ", ".join(f"{k}={v!r}" for k, v in sorted(variables.items()) if k in str(e))
-            where = f" ({names})" if names else ""
-            raise ConfigError(
-                f"Invalid canary environment variable{where}: {_schema_message(e)}"
-            ) from None
-    return variables
+    try:
+        return schemas.environment_settings(variables)
+    except SchemaError as e:
+        raise ConfigError(f"Invalid canary environment variable {e}") from None
 
 
 def get_bootstrap_plugin_specs(*, argv_plugins: list[str] | None = None) -> list[dict[str, str]]:

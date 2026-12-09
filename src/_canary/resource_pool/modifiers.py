@@ -21,47 +21,38 @@ registered there too and multiplies the slots of the pool built
 """
 
 import copy
-from typing import TYPE_CHECKING
 from typing import Any
 
 from .. import config
-
-if TYPE_CHECKING:
-    from schema import Schema
 
 #: Keys of the ``resource_pool`` section.
 POOL_KEYS = ("nodes", "allow_multinode", "additional_properties")
 
 
-def schema() -> "Schema":
-    from schema import And
-    from schema import Optional
-    from schema import Schema
-    from schema import Use
+def schema() -> dict[str, Any]:
+    """The schema of the ``resource_pool`` section; :func:`normalize` converts its value."""
+    from .schemas import NODE
 
-    from .schemas import node_schema
-
-    return Schema(
-        And(
-            Schema(dict, error="resource_pool must be a mapping"),
-            Schema(Use(_reject_requests)),
-            Schema(
-                {
-                    Optional("nodes"): [node_schema],
-                    Optional("allow_multinode"): bool,
-                    Optional("additional_properties"): dict,
-                }
-            ),
-        )
-    )
+    return {
+        "type": "object",
+        # Other keys are rejected by normalize, which says how to request a pool.
+        "properties": {
+            "nodes": {"type": "array", "items": NODE},
+            "allow_multinode": {"type": "boolean"},
+            "additional_properties": {"type": "object"},
+        },
+    }
 
 
-def _reject_requests(section: dict[str, Any]) -> dict[str, Any]:
+def normalize(section: dict[str, Any]) -> dict[str, Any]:
+    """A valid ``resource_pool`` section, with its nodes' ids strings and defaults filled in."""
+    from .schemas import normalize_node
+
     if keys := [k for k in section if k not in POOL_KEYS]:
         names = ", ".join(repr(k) for k in keys)
-        raise ValueError(
-            f"resource_pool: {names} is not a setting of the pool; request a pool with -r TYPE=N"
-        )
+        raise ValueError(f"{names} is not a setting of the pool; request a pool with -r TYPE=N")
+    if "nodes" in section:
+        section["nodes"] = [normalize_node(node) for node in section["nodes"]]
     return section
 
 

@@ -109,28 +109,28 @@ canary server is a beta capability, for single-user use only.
 
 @hookimpl
 def canary_addconfig(config: "Config") -> None:
-    from schema import And
-    from schema import Optional
-    from schema import Or
-    from schema import Schema
-
     from ..api.auth import SCOPES
-    from ..config.schemas import positive_int
 
-    config.add_section(
-        name="server",
-        schema=Schema(
-            {
-                Optional("retain_days"): positive_int,
-                Optional("read_workers"): positive_int,
-                Optional("read_timeout"): positive_int,
-                Optional("allowed_roots"): {str: str},
-                Optional("env_deny"): [str],
-                Optional("env_allow"): [str],
-                Optional("principals"): {Or(str, int): [And(str, lambda s: s in SCOPES)]},
-            }
-        ),
-    )
+    positive_int = {"type": "integer", "minimum": 1}
+    strings = {"type": "array", "items": {"type": "string"}}
+    schema = {
+        "type": "object",
+        "properties": {
+            "retain_days": positive_int,
+            "read_workers": positive_int,
+            "read_timeout": positive_int,
+            "allowed_roots": {"type": "object", "additionalProperties": {"type": "string"}},
+            "env_deny": strings,
+            "env_allow": strings,
+            # A principal is a user name or, as YAML reads a number, a uid.
+            "principals": {
+                "type": "object",
+                "additionalProperties": {"type": "array", "items": {"enum": list(SCOPES)}},
+            },
+        },
+        "additionalProperties": False,
+    }
+    config.add_section(name="server", schema=schema)
 
 
 @hookimpl

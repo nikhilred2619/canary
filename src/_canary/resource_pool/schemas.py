@@ -5,47 +5,80 @@
 import copy
 from typing import Any
 
-from schema import And
-from schema import Optional
-from schema import Or
-from schema import Schema
-from schema import Use
+from ..util.schema import validate
 
 # --- Resource pool schemas
 
-resource_instance_schema = {
-    "id": Use(str),
-    Optional("slots", default=1): Or(int, float),
-    Optional("properties"): dict,
+ID: dict[str, Any] = {"type": ["string", "number"]}
+
+RESOURCE_INSTANCE: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "id": ID,
+        "slots": {"type": "number", "default": 1},
+        "properties": {"type": "object"},
+    },
+    "required": ["id"],
+    "additionalProperties": False,
 }
 
-empty_resource_spec_schema = Schema({})
+#: Resources by type: ``{"cpus": [{"id": "0", "slots": 1}, ...], ...}``.
+RESOURCE_SPEC: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": {"type": "array", "items": RESOURCE_INSTANCE},
+}
 
-typed_resource_spec_schema = Schema(
-    {
-        str: [resource_instance_schema]  # type: ignore
+NODE: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        # A list of ids stands for one identical node per id.
+        "id": {"anyOf": [ID, {"type": "array", "items": ID, "minItems": 1}]},
+        "additional_properties": {"type": "object", "default": {}},
+        "resources": RESOURCE_SPEC,
+    },
+    "required": ["id", "resources"],
+    "additionalProperties": False,
+}
+
+RESOURCE_POOL: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "allow_multinode": {"type": "boolean", "default": True},
+        "additional_properties": {"type": "object", "default": {}},
+        "nodes": {"type": "array", "items": NODE},
+    },
+    "required": ["nodes"],
+    "additionalProperties": False,
+}
+
+
+def normalize_node(node: dict[str, Any]) -> dict[str, Any]:
+    """A valid :data:`NODE`, with its ids strings and its defaults filled in."""
+    id = node["id"]
+    resources = {
+        type: [{"slots": 1, **instance, "id": str(instance["id"])} for instance in instances]
+        for type, instances in node["resources"].items()
     }
-)
-
-resource_spec_schema = Schema(Or(empty_resource_spec_schema, typed_resource_spec_schema))
-
-
-def _node_id(value: Any) -> str | list[str]:
-    """A node's id, or a list of ids standing for one identical node per id."""
-    if not isinstance(value, list):
-        return str(value)
-    if not value:
-        raise ValueError("a node's id list must not be empty")
-    return [str(id) for id in value]
-
-
-node_schema = Schema(
-    {
-        "id": Use(_node_id),
-        Optional("additional_properties", default={}): dict,
-        "resources": resource_spec_schema,
+    return {
+        **node,
+        "id": [str(i) for i in id] if isinstance(id, list) else str(id),
+        "additional_properties": node.get("additional_properties", {}),
+        "resources": resources,
     }
-)
+
+
+def validate_resource_pool(pool: Any) -> dict[str, Any]:
+    """*pool* if it is a valid :data:`RESOURCE_POOL`, normalized; raises ``SchemaError``.
+
+    Ids are strings, defaults are filled in and a node whose id is a list is one node per
+    id (:func:`expand_nodes`).
+    """
+    validate(pool, RESOURCE_POOL, where="resource_pool")
+    return {
+        "allow_multinode": pool.get("allow_multinode", True),
+        "additional_properties": copy.deepcopy(pool.get("additional_properties", {})),
+        "nodes": expand_nodes([normalize_node(copy.deepcopy(n)) for n in pool["nodes"]]),
+    }
 
 
 def expand_nodes(nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -76,12 +109,3 @@ def group_nodes(nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
             grouped.append(dict(node))
             last = body
     return grouped
-
-
-resource_pool_schema = Schema(
-    {
-        Optional("allow_multinode", default=True): bool,
-        Optional("additional_properties", default={}): dict,
-        "nodes": And(Schema([node_schema]), Schema(Use(expand_nodes))),
-    }
-)

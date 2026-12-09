@@ -29,7 +29,6 @@ EXPECTED_PUBLIC_NAMES = frozenset(
         "enums",
         "directives",
         "patterns",
-        "schema",
         "TestDiffed",
         "TestFailed",
         "TestSkipped",

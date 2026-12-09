@@ -126,10 +126,7 @@ def add_exec_prefix_option(parser: "Parser", command: str | list[str]) -> None:
 
 @hookimpl
 def canary_addconfig(config: "Config") -> None:
-    from schema import Or
-    from schema import Schema
-
-    schema = Schema(Or(str, type(None)))
+    schema = {"type": ["string", "null"]}
     config.add_section("exec_prefix", schema, env={EXEC_PREFIX_ENV: "exec_prefix"})
 
 

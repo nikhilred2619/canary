@@ -12,9 +12,9 @@ the ``CANARY_HISTORY_MODE`` (or ``CANARY_DISABLE_HISTORY``) environment variable
 
 from typing import TYPE_CHECKING
 
-from ..config.schemas import boolean
 from ..plugins.hookspec import hookimpl
 from ..util import logging
+from ..util.schema import boolean
 from .store import MODES
 
 if TYPE_CHECKING:
@@ -39,17 +39,17 @@ def mode_from_disable_env(raw: str) -> str:
 
 @hookimpl
 def canary_addconfig(config: "Config") -> None:
-    from schema import And
-    from schema import Optional
-    from schema import Schema
-
-    mode = And(str, lambda m: m in MODES, error=f"history:mode must be one of {', '.join(MODES)}")
+    schema = {
+        "type": "object",
+        "properties": {"mode": {"enum": list(MODES)}},
+        "additionalProperties": False,
+    }
     # CANARY_HISTORY_MODE is last, so it wins over CANARY_DISABLE_HISTORY.
     env = {
         "CANARY_DISABLE_HISTORY": ("history:mode", mode_from_disable_env),
         "CANARY_HISTORY_MODE": ("history:mode", mode_from_env),
     }
-    config.add_section("history", Schema({Optional("mode"): mode}), env=env)
+    config.add_section("history", schema, env=env)
 
 
 @hookimpl

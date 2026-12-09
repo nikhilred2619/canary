@@ -77,12 +77,13 @@ def canary_cmdline_modifyargs(parser: "canary.Parser", args: argparse.Namespace)
 
 @canary.hookimpl
 def canary_addconfig(config: "canary.Config") -> None:
-    from schema import Optional
-    from schema import Or
-    from schema import Schema
-
     # hpc run keeps exec_prefix here, for its batches rather than itself.
-    config.add_section("hpc", Schema({Optional("exec_prefix"): Or(str, type(None))}))
+    schema = {
+        "type": "object",
+        "properties": {"exec_prefix": {"type": ["string", "null"]}},
+        "additionalProperties": False,
+    }
+    config.add_section("hpc", schema)
 
 
 @canary.hookimpl

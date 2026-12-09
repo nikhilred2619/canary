@@ -15,7 +15,7 @@ from ..util import logging
 from ..util import yaml_helper as yaml
 from ..util.string import pluralize
 from .schemas import group_nodes
-from .schemas import resource_pool_schema
+from .schemas import validate_resource_pool
 
 if TYPE_CHECKING:
     from ..config import Config as CanaryConfig
@@ -527,7 +527,7 @@ class ResourcePool:
 
     def fill(self, pool: dict[str, Any]) -> None:
         given = "allow_multinode" in pool
-        pool = resource_pool_schema.validate(pool)
+        pool = validate_resource_pool(pool)
         self.clear()
         if given:
             self._allow_multinode = pool["allow_multinode"]
@@ -918,7 +918,7 @@ def make_resource_pool(config: "CanaryConfig") -> ResourcePool:
     data = config.pluginmanager.hook.canary_resource_pool_fill(config=config)
     if data is None:
         raise EmptyResourcePoolError("No resource pool was created")
-    pool = ResourcePool(resource_pool_schema.validate(data))
+    pool = ResourcePool(validate_resource_pool(data))
     config.pluginmanager.hook.canary_resource_pool_update(config=config, pool=pool)
     return pool
 

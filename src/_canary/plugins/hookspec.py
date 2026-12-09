@@ -271,8 +271,9 @@ def canary_addconfig(config: "CanaryConfig") -> None:
     batch child restores configuration from a snapshot.  This makes it the
     correct place to:
 
-    * Register a config section with a schema via ``config.add_section()``,
-      optionally with the environment variables that set its keys (``env=``).
+    * Register a config section with a JSON Schema via ``config.add_section()``,
+      optionally with the environment variables that set its keys (``env=``) and the
+      conversion of a valid value (``normalize=``).
     * Register additional plugin objects that must be present in every
       execution context (worker processes, HPC batch children).
 
@@ -281,7 +282,11 @@ def canary_addconfig(config: "CanaryConfig") -> None:
 
     Example — registering a config section::
 
-        MY_SCHEMA = {"enabled": bool, "threshold": float}
+        MY_SCHEMA = {
+            "type": "object",
+            "properties": {"enabled": {"type": "boolean"}, "threshold": {"type": "number"}},
+            "additionalProperties": False,
+        }
 
         @canary.hookimpl
         def canary_addconfig(config):
