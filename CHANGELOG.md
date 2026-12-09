@@ -140,6 +140,9 @@ Other changes:
 - **`server.json` keeps the workspace's file modes.**  The server rewrote it at each
   heartbeat with mode 0600 whatever `server:share` said, so a group sharing the
   workspace could not see that the server was running.
+- **`carl` notices a server that is gone.**  It took a leftover `server.json` as a running
+  server and then waited without end for a request nobody would answer.  It now
+  exits 7 when the server's heartbeat does not advance, before sending or while waiting.
 
 ## 26.12.7: rerunning a results directory, jobs after a blocked dependency, ctest compatibility, rc files, TUI logs, server inbox and signals, overlapping dependencies, smaller lock files, utility fixes, cli fixes, --snapshot-inputs deprecated, vvtest options on reruns, configuration fixes, history and resource-pool settings
 

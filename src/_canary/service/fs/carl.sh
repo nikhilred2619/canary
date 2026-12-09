@@ -130,7 +130,21 @@ ns=""
 [ -n "$owner" ] && [ "$me" != "$owner" ] && ns="u$me~"
 qualify() { case $1 in *~*) printf '%s' "$1" ;; *) printf '%s%s' "$ns" "$1" ;; esac; }
 
-[ -f "$S/server.json" ] || fail 7 "no canary server is running for $anchor (canary server start --accept-single-user)"
+# server.json outlives a server that was killed, so a live server is one whose beat
+# counter advances: it does every heartbeat, and the clocks of two hosts are never compared.
+observe=@OBSERVE_FOR@
+beat() { sed -n 's/.*"beat": *\([0-9][0-9]*\).*/\1/p' "$S/server.json" 2>/dev/null | head -n 1; }
+alive() {
+    b0=$(beat); [ -n "$b0" ] || return 1
+    t0=$(date +%s)
+    while [ $(( $(date +%s) - t0 )) -le "$observe" ]; do
+        nap
+        b=$(beat); [ -n "$b" ] || return 1
+        [ "$b" != "$b0" ] && return 0
+    done
+    return 1
+}
+alive || fail 7 "no canary server is running for $anchor (canary server start --accept-single-user)"
 
 emit() {  # FILE: the response
     if [ -n "$output" ]; then cat "$1" > "$output"; else cat "$1"; fi
@@ -200,6 +214,7 @@ trap on_interrupt INT
 
 start=$(date +%s)
 result="$S/requests/$id/result.json"
+last_beat=$(beat); last_change=$start
 until [ -f "$result" ]; do
     if [ -f "$reason" ]; then  # refused before it had a result: not admitted, a taken id, ...
         line=$(head -n 1 "$reason"); code=${line%% *}; msg=${line#* }
@@ -209,8 +224,14 @@ until [ -f "$result" ]; do
         [ "$failon" = 1 ] && exit 22
         exit 0
     fi
-    if [ ! -f "$S/server.json" ]; then
+    b=$(beat)
+    if [ -z "$b" ]; then
         fail 7 "the server stopped; $id waits for the next one (carl GET .../requests/$id)"
+    fi
+    if [ "$b" != "$last_beat" ]; then
+        last_beat=$b; last_change=$(date +%s)
+    elif [ $(( $(date +%s) - last_change )) -gt "$observe" ]; then
+        fail 7 "the server is not responding; $id waits for the next one (carl GET .../requests/$id)"
     fi
     if [ -n "$maxtime" ] && [ $(( $(date +%s) - start )) -ge "$maxtime" ]; then
         fail 28 "timed out after ${maxtime}s; $id goes on (carl GET .../requests/$id)"

@@ -7,6 +7,8 @@ import json
 import os
 import signal
 import subprocess
+import threading
+import time
 
 import pytest
 
@@ -203,3 +205,50 @@ def test_no_server_is_exit_7(root):
     )
     assert proc.returncode == 7 and "no canary server is running" in proc.stderr
     assert not list((server_dir(root) / "inbox").iterdir())  # nothing was queued
+
+
+def _run_carl(root, *args, timeout=60):
+    proc = subprocess.run(
+        [str(root / "share" / "carl"), *args],
+        capture_output=True,
+        text=True,
+        env=CLEAN_ENV,
+        timeout=timeout,
+    )
+    return proc.returncode, proc.stdout, proc.stderr
+
+
+def test_a_killed_server_is_exit_7(root):
+    """Regression: a server killed with SIGKILL leaves server.json behind, and carl took it
+    for a live server: GET /server said running and a submission waited forever."""
+    serving = Serving(root).start()
+    left_behind = (server_dir(root) / "server.json").read_text()
+    serving.stop()
+    (server_dir(root) / "server.json").write_text(left_behind)  # as kill -9 leaves it
+    code, out, err = _run_carl(root, "GET", _url(root, "/server"))
+    assert code == 7 and "no canary server is running" in err, (out, err)
+    code, _, err = _run_carl(root, "POST", _url(root, "/canary/status"))
+    assert code == 7 and "no canary server is running" in err
+    assert not list((server_dir(root) / "inbox").iterdir())  # nothing was queued
+
+
+def test_carl_stops_waiting_when_the_server_stops_beating(root):
+    from _canary.service.fs import inbox
+    from _canary.service.fs.server import install_carl
+
+    inbox.make_dirs(root)
+    install_carl(root)
+    info = server_dir(root) / "server.json"
+    beating = threading.Event()
+    beating.set()
+
+    def beat():  # a server that answers nothing and dies after a few heartbeats
+        for n in range(1, 8):
+            info.write_text(json.dumps({"state": "running", "beat": n}))
+            time.sleep(0.5)
+        beating.clear()
+
+    threading.Thread(target=beat, daemon=True).start()
+    code, _, err = _run_carl(root, "POST", _url(root, "/canary/status"))
+    assert not beating.is_set()
+    assert code == 7 and "the server is not responding" in err, err

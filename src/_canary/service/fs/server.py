@@ -24,6 +24,7 @@ sees the same state.
 import contextlib
 import dataclasses
 import json
+import math
 import os
 import signal
 import socket
@@ -659,6 +660,7 @@ def install_carl(workspace_root: Path) -> Path:
     from importlib import resources
 
     script = resources.files("_canary.service.fs").joinpath("carl.sh").read_text()
+    script = script.replace("@OBSERVE_FOR@", str(math.ceil(OBSERVE_FOR)))
     path = Path(workspace_root) / "share" / "carl"
     path.parent.mkdir(exist_ok=True)
     atomic_write(path, script)
