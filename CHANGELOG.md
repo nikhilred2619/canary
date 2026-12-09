@@ -143,6 +143,8 @@ Other changes:
 - **`carl` notices a server that is gone.**  It took a leftover `server.json` as a running
   server and then waited without end for a request nobody would answer.  It now
   exits 7 when the server's heartbeat does not advance, before sending or while waiting.
+- **`canary query log --tail N` reads only the end of the log,** as `canary query
+  failures` already does, rather than the whole file into memory.
 
 ## 26.12.7: rerunning a results directory, jobs after a blocked dependency, ctest compatibility, rc files, TUI logs, server inbox and signals, overlapping dependencies, smaller lock files, utility fixes, cli fixes, --snapshot-inputs deprecated, vvtest options on reruns, configuration fixes, history and resource-pool settings
 

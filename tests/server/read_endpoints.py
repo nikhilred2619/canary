@@ -261,3 +261,51 @@ def test_learn_unknown_topic_is_404(get):
     for path in ("/canary/learn/capabilities", "/canary/learn/skills"):
         result = get(path, topic="no.such.topic")
         assert result.status_code == 404 and "list_keys" in (result.error or ""), result
+
+
+LOGS = [
+    "",
+    "one line",
+    "one line\n",
+    "a\nb\nc\n",
+    "a\r\nb\r\nc",
+    "progress 1\rprogress 2\rdone\n" * 5,
+    "ünïcödé ✓\n" * 40 + "last without newline",
+    "\n\n\n",
+    "x" * 300 + "\n" + "y" * 300,
+]
+
+
+@pytest.mark.parametrize("text", LOGS)
+@pytest.mark.parametrize("tail", [1, 2, 3, 50])
+@pytest.mark.parametrize("block", [1, 3, 7, 64])
+def test_a_tail_read_from_the_end_matches_the_whole_files(tmp_path, text, tail, block):
+    from _canary.api.query import _count_lines
+    from _canary.api.query import _tail
+
+    log = tmp_path / "canary-out.txt"
+    log.write_bytes(text.encode())
+    whole = log.read_text(errors="replace").splitlines(keepends=True)
+    assert _tail(log, tail, block=block) == "".join(whole[-tail:])
+    assert _count_lines(log, block=block) == len(whole)
+
+
+def test_a_tail_of_a_large_log_uses_little_memory(tmp_path):
+    """Regression: a 3-line tail of a 200 MB log read the whole file into the server."""
+    import tracemalloc
+
+    from _canary.api.query import _count_lines
+    from _canary.api.query import _tail
+
+    log = tmp_path / "canary-out.txt"
+    with open(log, "w") as fh:
+        for i in range(400_000):
+            fh.write(f"line {i:07d} " + "x" * 40 + "\n")  # ~23 MB
+    tracemalloc.start()
+    try:
+        assert _tail(log, 3).splitlines()[-1].startswith("line 0399999")
+        assert _count_lines(log) == 400_000
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert peak < 8 * 1024 * 1024, peak
