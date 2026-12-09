@@ -5,12 +5,25 @@
 """``app.bootstrap``: setting canary up from Python, without a command line."""
 
 import os
+import sys
 from pathlib import Path
+
+import pytest
 
 from _canary import app
 from _canary import config
 from _canary.app import lifecycle
 from _canary.util import logging
+
+
+@pytest.fixture(autouse=True)
+def forget_canaryhooks(monkeypatch):
+    """Bootstrapping imports the cwd's canaryhooks.py into this process; later tests must
+    not find it (``maybe_get_autoload_plugin_spec``), nor the snapshots they write."""
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    yield
+    sys.modules.pop("canaryhooks", None)
+
 
 HOOKS = """\
 import canary
@@ -64,8 +77,6 @@ def test_shutdown_runs_canary_finish_only_after_start(tmp_path, monkeypatch):
 
 
 def test_a_missing_cwd_is_an_error(tmp_path, monkeypatch):
-    import pytest
-
     monkeypatch.chdir(tmp_path)
     with config.override(), pytest.raises(ValueError, match="cannot change to 'nowhere'"):
         lifecycle.load(app.BootstrapOptions(cwd="nowhere"))
