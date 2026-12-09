@@ -133,6 +133,10 @@ Other changes:
   `--oversubscribe` is registered by `_canary.resource_pool.hooks`.
   The built-in `canary query` subcommands are run by `_canary.cli.query`'s
   `canary_query_execute`.  `_canary.util.misc.ns2dict`, which nothing used, is gone.
+- **Every request the server claims gets an answer.**  A request whose `cwd` held a NUL
+  byte, or that failed in an unexpected way after the server claimed it, left no
+  `result.json`, so its caller waited forever.  Such a request is now rejected with a
+  400 or 500 result.
 
 ## 26.12.7: rerunning a results directory, jobs after a blocked dependency, ctest compatibility, rc files, TUI logs, server inbox and signals, overlapping dependencies, smaller lock files, utility fixes, cli fixes, --snapshot-inputs deprecated, vvtest options on reruns, configuration fixes, history and resource-pool settings
 

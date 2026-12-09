@@ -301,61 +301,74 @@ def accept(
         requests.write_result(directory, result)
         return result
 
-    if bad_json is not None:
-        return reject(400, bad_json)
-    try:
-        env = Envelope.model_validate(envelope)
-    except ValidationError as exc:
-        return reject(400, f"invalid envelope: {_errors(exc)}")
-    found = registry.match(env.path)
-    if found is None:
-        return reject(404, f"no endpoint {env.path} (/canary/help lists every route)")
-    endpoint, params = found
-    if endpoint.lane != "control" and not principal.may(endpoint.lane):
-        return reject(
-            403,
-            f"{principal.name} may not {endpoint.lane} on this server (no {endpoint.lane!r} scope)",
-        )
-    if env.method == "GET" and endpoint.lane != "read":
-        return reject(405, f"{env.path} is {endpoint.lane}: submit it with POST")
-    if given := sorted(set(params) & set(env.request)):
-        return reject(400, f"{env.path}: {', '.join(given)} is given by the route, not the body")
-    try:
-        ctx.cwd = _check_cwd(env.cwd, ctx.anchor)
-        body = endpoint.validate({**env.request, **params})
-    except RequestError as exc:
-        return reject(exc.status_code, str(exc))
-    except ValidationError as exc:
-        return reject(400, f"invalid request for {env.path}: {_errors(exc)}")
-
-    if endpoint.lane in ("read", "control"):
-        if reads is not None and endpoint.lane == "read":
-            requests.write_status(directory, state="queued", submitted=submitted)
-            reads.submit(endpoint, body, ctx, directory)
-            return None
-        requests.write_status(directory, state="running", submitted=submitted, started=time.time())
+    # Once the id is claimed, the caller waits for its result.json: every failure from here
+    # on must end in one.
+    def admit() -> Result | None:
+        if bad_json is not None:
+            return reject(400, bad_json)
         try:
-            result = execute(endpoint, body, ctx)
-        finally:
-            ctx.close()
-        requests.write_result(directory, result)
-        requests.write_status(directory, state=result.state, finished=result.finished)
-        return result
+            env = Envelope.model_validate(envelope)
+        except ValidationError as exc:
+            return reject(400, f"invalid envelope: {_errors(exc)}")
+        found = registry.match(env.path)
+        if found is None:
+            return reject(404, f"no endpoint {env.path} (/canary/help lists every route)")
+        endpoint, params = found
+        if endpoint.lane != "control" and not principal.may(endpoint.lane):
+            return reject(
+                403,
+                f"{principal.name} may not {endpoint.lane} on this server (no {endpoint.lane!r} scope)",
+            )
+        if env.method == "GET" and endpoint.lane != "read":
+            return reject(405, f"{env.path} is {endpoint.lane}: submit it with POST")
+        if given := sorted(set(params) & set(env.request)):
+            return reject(
+                400, f"{env.path}: {', '.join(given)} is given by the route, not the body"
+            )
+        try:
+            ctx.cwd = _check_cwd(env.cwd, ctx.anchor)
+            body = endpoint.validate({**env.request, **params})
+        except RequestError as exc:
+            return reject(exc.status_code, str(exc))
+        except ValidationError as exc:
+            return reject(400, f"invalid request for {env.path}: {_errors(exc)}")
 
-    record = {
-        "id": request_id,
-        "path": env.path,
-        "request": body.model_dump(mode="json"),
-        "cwd": ctx.cwd,
-        "env": env.env,
-        "user": principal.name,
-        "principal": principal.to_dict(),
-        "submitted": submitted,
-    }
-    atomic_write(directory / "request.json", json.dumps(record, indent=2))
-    requests.write_status(directory, state="queued", submitted=submitted)
-    requests.work_queue(workspace_root).put({"id": request_id})
-    return None
+        if endpoint.lane in ("read", "control"):
+            if reads is not None and endpoint.lane == "read":
+                requests.write_status(directory, state="queued", submitted=submitted)
+                reads.submit(endpoint, body, ctx, directory)
+                return None
+            requests.write_status(
+                directory, state="running", submitted=submitted, started=time.time()
+            )
+            try:
+                result = execute(endpoint, body, ctx)
+            finally:
+                ctx.close()
+            requests.write_result(directory, result)
+            requests.write_status(directory, state=result.state, finished=result.finished)
+            return result
+
+        record = {
+            "id": request_id,
+            "path": env.path,
+            "request": body.model_dump(mode="json"),
+            "cwd": ctx.cwd,
+            "env": env.env,
+            "user": principal.name,
+            "principal": principal.to_dict(),
+            "submitted": submitted,
+        }
+        atomic_write(directory / "request.json", json.dumps(record, indent=2))
+        requests.write_status(directory, state="queued", submitted=submitted)
+        requests.work_queue(workspace_root).put({"id": request_id})
+        return None
+
+    try:
+        return admit()
+    except Exception as exc:
+        logger.exception(f"accepting request {request_id} failed")
+        return reject(500, f"{type(exc).__name__}: {exc}")
 
 
 def execute(endpoint: Endpoint, body: BaseModel, ctx: Context) -> Result:
@@ -505,7 +518,10 @@ def _check_cwd(cwd: str, anchor: Path) -> str:
     if parts.is_absolute() or ".." in parts.parts:
         raise RequestError(400, f"cwd must be relative to the anchor, without '..': {cwd!r}")
     root = os.path.realpath(anchor)
-    real = os.path.realpath(os.path.join(root, cwd))
+    try:
+        real = os.path.realpath(os.path.join(root, cwd))
+    except (ValueError, OSError) as exc:  # a NUL byte, a name too long
+        raise RequestError(400, f"cwd {cwd!r} is not a valid path: {exc}") from None
     if real != root and not real.startswith(root + os.sep):
         raise RequestError(400, f"cwd {cwd!r} leads outside the anchor")
     if not os.path.isdir(real):

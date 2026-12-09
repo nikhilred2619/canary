@@ -207,6 +207,27 @@ def test_a_cwd_that_leads_outside_the_anchor_through_a_symlink_is_rejected(
     assert result.status_code == 400 and "outside the anchor" in result.error
 
 
+def test_a_cwd_with_a_nul_byte_is_rejected_with_a_result(root, registry):
+    """Regression: the ValueError from resolving the path escaped accept() after the id
+    was claimed, so the caller never got a result.json."""
+    result = _accept(root, "nul", {"path": "/test/echo", "cwd": "\x00"}, registry=registry)
+    assert result.status_code == 400 and "not a valid path" in result.error
+    assert _result(root, "nul")["status_code"] == 400
+
+
+def test_an_unexpected_error_after_the_claim_still_answers(root, registry, monkeypatch):
+    from _canary.api import dispatch
+
+    def broken(cwd, anchor):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(dispatch, "_check_cwd", broken)
+    result = _accept(root, "boom", {"path": "/test/echo"}, registry=registry)
+    assert (result.status_code, result.state) == (500, "rejected")
+    assert "RuntimeError: boom" in result.error
+    assert _result(root, "boom")["status_code"] == 500
+
+
 def test_a_duplicate_id_gets_409_and_leaves_the_first_alone(root, registry):
     first = _accept(root, "dup", {"path": "/test/echo", "request": {"value": 1}}, registry=registry)
     with pytest.raises(Unclaimed, match="already exists") as second:
