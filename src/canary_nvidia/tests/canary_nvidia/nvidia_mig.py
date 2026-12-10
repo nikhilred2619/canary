@@ -836,6 +836,9 @@ def _run_canary(tmp_path: Path, inventory, files: dict[str, str], *extra: str):
     env.update(mock.write_fake_nvidia_smi(tmp_path / "bin", mock.scenario(inventory)))
     env["MIG_E2E_LOG"] = str(tmp_path / "e2e.log")
     env.pop("CUDA_VISIBLE_DEVICES", None)
+    # Let the mocked NVIDIA inventory populate the GPU pool.
+    env.pop("CANARY_TESTING_GPUS", None)
+    env.pop("_CANARY_TESTING_GPUS", None)
     work = tmp_path / "suite"
     work.mkdir()
     for name, body in files.items():
@@ -861,7 +864,9 @@ def _overlaps(rows):
 
 
 @pytest.mark.integration
-def test_e2e_canary_run_schedules_mig_devices(tmp_path):
+def test_e2e_canary_run_schedules_mig_devices(tmp_path, monkeypatch):
+    monkeypatch.setenv("CANARY_TESTING_GPUS", "4")
+    monkeypatch.setenv("_CANARY_TESTING_GPUS", "4")
     inventory = mock.mixed_workstation()
     files = {f"one{i}.pyt": PYT.format(gpus=1, param="", rc=0) for i in range(8)}
     files["two.pyt"] = PYT.format(gpus=2, param="", rc=0)
